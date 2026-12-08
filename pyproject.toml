@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "opencv-python-headless",
-    "Pillow",
+    "Pillow>=10.1",
     "numpy",
     "pandas",
 ]
