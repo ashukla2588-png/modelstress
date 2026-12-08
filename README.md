@@ -60,3 +60,27 @@ python -m modelstress.dataset --output data/another-run --dev-seed 4101 --test-s
 ```
 
 Choose a new or empty output folder for each run. Git ignores the default generated folder.
+
+## Transform the dataset
+
+After generating the source images, run:
+
+```sh
+python -m modelstress.transform
+```
+
+The engine uses OpenCV to create 20 variants per original. It applies each transformation independently at levels 1 through 4, from mildest to strongest.
+
+| Transformation | Level 1 | Level 2 | Level 3 | Level 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Gaussian blur (sigma in pixels) | 1.5 | 3 | 6 | 12 |
+| Gaussian noise (standard deviation on a 0–255 scale) | 8 | 18 | 35 | 60 |
+| Brightness multiplier | 0.8 | 0.6 | 0.4 | 0.2 |
+| Resolution scale per dimension | 0.75 | 0.5 | 0.25 | 0.125 |
+| JPEG quality | 70 | 40 | 20 | 5 |
+
+The output goes to `data/transformed/` and preserves the source split and category folders. Each image filename contains its original ID, transformation, and severity. Each category's `annotations.json` also records these fields, the settings used, and the original question and answer. The JPEG variants are saved as `.jpg`. The other variants are PNGs, and reduced-resolution PNGs retain their smaller dimensions.
+
+Open a grid in `data/transformed/comparisons/` to see one development example per category. Each row puts an original next to all four severity levels. The resolution row enlarges its lower-resolution examples for easier viewing.
+
+The default noise seed is `2026`. Use `--seed` to change it, `--source` to select an existing generated dataset, or `--output` to select a new destination for another run. The default output folder is ignored by Git.

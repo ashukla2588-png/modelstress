@@ -224,3 +224,4 @@ __marimo__/
 
 # Locally generated datasets
 /data/generated/
+/data/transformed/
