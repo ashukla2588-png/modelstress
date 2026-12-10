@@ -150,13 +150,45 @@ The attempt limit includes the saved quota rejection. After the CSV changes, rer
 python -m pytest
 ```
 
-The 58 tests cover dataset reproducibility, degradation severity, model request handling with mock transports, checkpoint resumption, rate limits, cache isolation, and statistical analysis. The suite makes no live inference requests.
+The tests cover dataset reproducibility, degradation severity, model request handling with mock transports, checkpoint resumption, rate limits, cache isolation, and statistical analysis. The suite makes no live inference requests.
+
+## Phase 7 · Image features
+
+Generate the feature tables and exploratory plot from the local image datasets. Use the installation commands above with the analysis extra for Matplotlib.
+
+```sh
+python -m modelstress.features extract --figure reports/figures/phase7_feature_profiles.png
+python -m modelstress.features join \
+  --evaluation data/evaluation/openrouter-nemotron-nano-omni-2048.csv \
+  --output data/features/nemotron-2048-labeled.csv
+```
+
+`data/features/features.csv` contains 32 pixel-derived measurements per image and a stable `image_id` for joins. `metadata.csv` separately stores source ID, task category, transformation, severity, file path, and split. This keeps metadata available for subgroup analysis and later comparisons with pixel-only predictors. Use `FEATURE_COLUMNS` as the pixel-only input allowlist. Evaluation status, token cap, latency, and model ID in a joined file are outcome or experiment context.
+
+| Image feature | Potential failure signal |
+| --- | --- |
+| Laplacian variance | Low sharpness can make text and boundaries hard to resolve. |
+| Mean brightness | Dark inputs can obscure features. Very bright inputs can wash them out. |
+| Grayscale contrast | Low intensity variation can make foreground and background blend together. |
+| Noise estimate | Fine-scale noise can compete with genuine detail. The diagonal-detail median absolute deviation is a proxy and can respond to texture too. |
+| Edge density | Too few detected edges can signal lost structure. Noise can also create spurious edges. |
+| Grayscale entropy | A narrow intensity distribution can indicate lost detail. Noise can also raise entropy. |
+| Width and height | Small dimensions limit the available pixels per glyph or object. |
+| RGB histograms | Eight normalized bins per channel capture shifts in color and intensity that may matter when hue conveys the answer. |
+
+The split uses seed `7101`, holds all 150 existing test sources out, and assigns 40 development sources to training and 10 to validation, stratified by task. All versions of a source stay in the same split. The join accepts one real-model evaluation CSV at a time. Correct answers get `failure=False`; incorrect answers, abstentions, and empty responses get `failure=True`. Pending cases, API errors, and rate limits have blank labels. Feature extraction and joining run offline. The derived tables are ignored by Git, and no predictive model has been trained.
+
+The exploratory chart uses training images only.
+
+[Exploratory feature profiles](reports/figures/phase7_feature_profiles.png)
+
+The [training-readiness audit](reports/phase7-training-readiness.md) documents label coverage, input leakage checks, and a separate development-only split proposal.
 
 ## Project status and roadmap
 
 | Status | Scope |
 | --- | --- |
-| Completed | Dataset generation, degradation engine, provider integration, evaluation runner, two 20-case fixed-model pilots, and statistical analysis pipeline |
+| Completed | Dataset generation, degradation engine, provider integration, evaluation runner, two 20-case fixed-model pilots, statistical analysis pipeline, and Phase 7 feature extraction and data preparation |
 | Paused | Expanded 100-case development blur study, blocked by free API quota |
 | Planned | Complete the severity study, then evaluate the held-out test split |
 | Planned | Repeat conditions to estimate generation variability, compare pinned models, and extend the study to the other degradation types |

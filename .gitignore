@@ -237,3 +237,6 @@ __marimo__/
 !/data/evaluation/blur-phase6-config.json
 
 .ipynb_checkpoints/
+
+# Locally derived machine-learning tables
+/data/features/
