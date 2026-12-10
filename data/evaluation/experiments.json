@@ -1,0 +1,24 @@
+{
+  "plan": "pilot.json",
+  "source": {
+    "development_seed": 4101,
+    "test_seed": 8209,
+    "transformation_noise_seed": 2026,
+    "split": "dev",
+    "source_images_per_category": 2,
+    "paired_transformation": "blur",
+    "severity": 4
+  },
+  "fixed_model_comparison": {
+    "provider": "openrouter",
+    "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "max_spend_usd": 0,
+    "max_requests": 20,
+    "request_delay_seconds": 6,
+    "rate_retries": 0,
+    "runs": [
+      {"csv": "openrouter-nemotron-nano-omni.csv", "max_output_tokens": 512},
+      {"csv": "openrouter-nemotron-nano-omni-2048.csv", "max_output_tokens": 2048}
+    ]
+  }
+}

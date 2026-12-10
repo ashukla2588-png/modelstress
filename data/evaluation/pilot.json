@@ -1,0 +1,222 @@
+[
+  {
+    "split": "dev",
+    "category": "chart_interpretation",
+    "original_id": "dev_chart_interpretation_001",
+    "question": "What value does bar A show?",
+    "expected_answer": "6",
+    "case_id": "chart_interpretation/dev_chart_interpretation_001/clean",
+    "image": "data/generated/dev/chart_interpretation/dev_chart_interpretation_001.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "chart_interpretation",
+    "original_id": "dev_chart_interpretation_001",
+    "question": "What value does bar A show?",
+    "expected_answer": "6",
+    "case_id": "chart_interpretation/dev_chart_interpretation_001/blur/4",
+    "image": "data/transformed/dev/chart_interpretation/dev_chart_interpretation_001__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "chart_interpretation",
+    "original_id": "dev_chart_interpretation_002",
+    "question": "What value does bar D show?",
+    "expected_answer": "10",
+    "case_id": "chart_interpretation/dev_chart_interpretation_002/clean",
+    "image": "data/generated/dev/chart_interpretation/dev_chart_interpretation_002.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "chart_interpretation",
+    "original_id": "dev_chart_interpretation_002",
+    "question": "What value does bar D show?",
+    "expected_answer": "10",
+    "case_id": "chart_interpretation/dev_chart_interpretation_002/blur/4",
+    "image": "data/transformed/dev/chart_interpretation/dev_chart_interpretation_002__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "object_counting",
+    "original_id": "dev_object_counting_001",
+    "question": "How many triangles are in the image?",
+    "expected_answer": "3",
+    "case_id": "object_counting/dev_object_counting_001/clean",
+    "image": "data/generated/dev/object_counting/dev_object_counting_001.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "object_counting",
+    "original_id": "dev_object_counting_001",
+    "question": "How many triangles are in the image?",
+    "expected_answer": "3",
+    "case_id": "object_counting/dev_object_counting_001/blur/4",
+    "image": "data/transformed/dev/object_counting/dev_object_counting_001__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "object_counting",
+    "original_id": "dev_object_counting_002",
+    "question": "How many circles are in the image?",
+    "expected_answer": "5",
+    "case_id": "object_counting/dev_object_counting_002/clean",
+    "image": "data/generated/dev/object_counting/dev_object_counting_002.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "object_counting",
+    "original_id": "dev_object_counting_002",
+    "question": "How many circles are in the image?",
+    "expected_answer": "5",
+    "case_id": "object_counting/dev_object_counting_002/blur/4",
+    "image": "data/transformed/dev/object_counting/dev_object_counting_002__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "pattern_recognition",
+    "original_id": "dev_pattern_recognition_001",
+    "question": "What color comes next in the repeating pattern?",
+    "expected_answer": "red",
+    "case_id": "pattern_recognition/dev_pattern_recognition_001/clean",
+    "image": "data/generated/dev/pattern_recognition/dev_pattern_recognition_001.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "pattern_recognition",
+    "original_id": "dev_pattern_recognition_001",
+    "question": "What color comes next in the repeating pattern?",
+    "expected_answer": "red",
+    "case_id": "pattern_recognition/dev_pattern_recognition_001/blur/4",
+    "image": "data/transformed/dev/pattern_recognition/dev_pattern_recognition_001__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "pattern_recognition",
+    "original_id": "dev_pattern_recognition_002",
+    "question": "What color comes next in the repeating pattern?",
+    "expected_answer": "red",
+    "case_id": "pattern_recognition/dev_pattern_recognition_002/clean",
+    "image": "data/generated/dev/pattern_recognition/dev_pattern_recognition_002.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "pattern_recognition",
+    "original_id": "dev_pattern_recognition_002",
+    "question": "What color comes next in the repeating pattern?",
+    "expected_answer": "red",
+    "case_id": "pattern_recognition/dev_pattern_recognition_002/blur/4",
+    "image": "data/transformed/dev/pattern_recognition/dev_pattern_recognition_002__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "spatial_reasoning",
+    "original_id": "dev_spatial_reasoning_001",
+    "question": "What color is the shape directly below the red shape?",
+    "expected_answer": "purple",
+    "case_id": "spatial_reasoning/dev_spatial_reasoning_001/clean",
+    "image": "data/generated/dev/spatial_reasoning/dev_spatial_reasoning_001.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "spatial_reasoning",
+    "original_id": "dev_spatial_reasoning_001",
+    "question": "What color is the shape directly below the red shape?",
+    "expected_answer": "purple",
+    "case_id": "spatial_reasoning/dev_spatial_reasoning_001/blur/4",
+    "image": "data/transformed/dev/spatial_reasoning/dev_spatial_reasoning_001__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "spatial_reasoning",
+    "original_id": "dev_spatial_reasoning_002",
+    "question": "What color is the shape directly to the right of the red shape?",
+    "expected_answer": "blue",
+    "case_id": "spatial_reasoning/dev_spatial_reasoning_002/clean",
+    "image": "data/generated/dev/spatial_reasoning/dev_spatial_reasoning_002.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "spatial_reasoning",
+    "original_id": "dev_spatial_reasoning_002",
+    "question": "What color is the shape directly to the right of the red shape?",
+    "expected_answer": "blue",
+    "case_id": "spatial_reasoning/dev_spatial_reasoning_002/blur/4",
+    "image": "data/transformed/dev/spatial_reasoning/dev_spatial_reasoning_002__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "text_recognition",
+    "original_id": "dev_text_recognition_001",
+    "question": "What code is printed in the image?",
+    "expected_answer": "AFR5NV9",
+    "case_id": "text_recognition/dev_text_recognition_001/clean",
+    "image": "data/generated/dev/text_recognition/dev_text_recognition_001.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "text_recognition",
+    "original_id": "dev_text_recognition_001",
+    "question": "What code is printed in the image?",
+    "expected_answer": "AFR5NV9",
+    "case_id": "text_recognition/dev_text_recognition_001/blur/4",
+    "image": "data/transformed/dev/text_recognition/dev_text_recognition_001__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  },
+  {
+    "split": "dev",
+    "category": "text_recognition",
+    "original_id": "dev_text_recognition_002",
+    "question": "What code is printed in the image?",
+    "expected_answer": "UNSBJ",
+    "case_id": "text_recognition/dev_text_recognition_002/clean",
+    "image": "data/generated/dev/text_recognition/dev_text_recognition_002.png",
+    "transformation": "clean",
+    "severity": 0
+  },
+  {
+    "split": "dev",
+    "category": "text_recognition",
+    "original_id": "dev_text_recognition_002",
+    "question": "What code is printed in the image?",
+    "expected_answer": "UNSBJ",
+    "case_id": "text_recognition/dev_text_recognition_002/blur/4",
+    "image": "data/transformed/dev/text_recognition/dev_text_recognition_002__blur_s4.png",
+    "transformation": "blur",
+    "severity": 4
+  }
+]

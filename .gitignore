@@ -225,3 +225,11 @@ __marimo__/
 # Locally generated datasets
 /data/generated/
 /data/transformed/
+# Publish experiment results and plans. Keep local state and scratch files ignored.
+/data/evaluation/*
+!/data/evaluation/*.csv
+!/data/evaluation/pilot.json
+!/data/evaluation/experiments.json
+!/data/evaluation/openrouter-free-availability.jsonl
+
+.DS_Store

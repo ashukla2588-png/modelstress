@@ -1,0 +1,4 @@
+{"model": "google/gemma-4-26b-a4b-it:free", "case_id": "chart_interpretation/dev_chart_interpretation_001/clean", "status": "rate_limited", "error": "HTTP 429: rate limited (upstream_provider_shared_pool).", "retry_after": null}
+{"model": "meta/muse-ember-1.1:free", "case_id": "chart_interpretation/dev_chart_interpretation_001/clean", "status": "correct", "reported_model": "meta/muse-ember-1.1:free", "seconds": 2.160733958007768, "cost_usd": 0.0}
+{"model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "case_id": "chart_interpretation/dev_chart_interpretation_001/clean", "status": "correct", "reported_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "seconds": 1.3622924590017647, "cost_usd": 0.0}
+{"model": "nvidia/nemotron-3.5-super-vl:free", "case_id": "chart_interpretation/dev_chart_interpretation_001/clean", "status": "correct", "reported_model": "nvidia/nemotron-3.5-super-vl:free", "seconds": 1.644720915996004, "cost_usd": 0.0}
