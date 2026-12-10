@@ -203,3 +203,45 @@ def test_token_limits_use_separate_cache_entries(plan, tmp_path):
                           max_requests=0)[1] is None
     assert high.calls == len(plan)
     assert all(row["cached"] == "True" for row in read_rows(cached_csv))
+
+
+def test_all_blur_levels_and_seeded_order(plan, tmp_path):
+    source = tmp_path / "originals"
+    variants = tmp_path / "variants"
+    folder = variants / "dev" / "object_counting"
+    folder.mkdir(parents=True)
+    annotations = [
+        {"original_id": case["original_id"], "question": case["question"],
+         "answer": case["expected_answer"], "image": f'{case["original_id"]}_{level}.png',
+         "transformation": "blur", "severity": level}
+        for case in plan for level in range(1, 5)
+    ]
+    (folder / "annotations.json").write_text(json.dumps(annotations))
+
+    def build(order_seed):
+        return prepare_plan(source, variants, "dev", 2, "blur", 4,
+                            all_severities=True, selection_seed=6101, order_seed=order_seed)
+
+    cases = build(6209)
+    assert cases == build(6209)
+    assert [case["case_id"] for case in cases] != [case["case_id"] for case in build(6210)]
+    assert len({case["original_id"] for case in cases}) == 2
+    assert sorted(case["severity"] for case in cases) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def test_summary_distinguishes_missing_data_from_zero_accuracy(plan):
+    from modelstress.summarize import summarize
+
+    records = [
+        {"case_id": plan[0]["case_id"], "status": "correct", "reasoning_tokens": "0"},
+        {"case_id": plan[1]["case_id"], "status": "empty_response", "completion_tokens": "512"},
+        {"case_id": plan[2]["case_id"], "status": "rate_limited"},
+    ]
+    level = summarize(plan, records)[0]
+    assert level["accuracy"] == 0.5
+    assert level["planned"] == 4 and level["observed"] == 2
+    assert level["pending"] == level["rate_limited"] == 1
+    assert level["mean_reasoning_tokens"] == 0 and level["n_reasoning_tokens"] == 1
+    assert level["mean_completion_tokens"] == 512
+    assert level["mean_response_time_seconds"] is None
+    assert summarize(plan, [])[0]["accuracy"] is None

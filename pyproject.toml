@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+analysis = ["scipy", "matplotlib", "jupyter", "nbclient"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

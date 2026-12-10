@@ -1,152 +1,164 @@
 # ModelStress
 
-ModelStress is a Python project for testing how AI models perform when their input images are degraded, for example by blur or compression. The project includes a synthetic dataset generator for creating labeled input images.
+**A reproducible benchmark for vision-language models under image degradation.**
 
-## Set up locally
+Images in production arrive blurred, compressed, dark, noisy, or downsampled. A model that answers correctly on a clean image may give the wrong answer, abstain, or run out of output tokens on a degraded copy. ModelStress holds the question and expected answer constant across image variants so those failure modes can be measured separately.
 
-From the repository root, use Python 3.11 or newer to create a virtual environment:
+The repository combines a synthetic benchmark generator, a resumable evaluation runner, and a statistical analysis notebook. Two fixed-model blur pilots are complete. The expanded 100-case experiment is **paused after a free-quota rejection, with no completed model responses**.
+
+## Research questions
+
+- How does accuracy change as blur increases for the same source image?
+- Does a larger output budget recover answers that were cut off, and how much latency does it add?
+- Which tasks are most sensitive, and how often does a degradation lead to a wrong answer, an abstention, or an empty response?
+
+## Preliminary results
+
+The two completed pilots each evaluated 10 development images in their original and strongest-blur conditions. Both runs pinned `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` and kept the images, prompts, and request settings fixed apart from the output cap. Both recorded **$0.00 cost** and no API errors.
+
+| Metric | 512-token cap | 2,048-token cap |
+| --- | ---: | ---: |
+| Original accuracy | 10/10 | 10/10 |
+| Blur level 4 accuracy | 3/10 | 6/10 |
+| Blurred abstentions | 2/10 | 2/10 |
+| Blurred empty responses | 5/10 | 2/10 |
+| Mean completion tokens, blurred | 357.2 | 639.1 |
+| Mean reasoning tokens, blurred | Unrecorded | 635.4 |
+| Mean response time, blurred | 3.55 s | 6.00 s |
+
+Three previously blank blurred answers became correct at the higher cap. The five baseline blanks each hit the 512-token limit. At 2,048 tokens, both remaining blanks spent their entire completion budget on reasoning. The results show that output truncation affected this pilot's measured blur performance. They also show the latency cost of the higher cap.
+
+![Grouped bars comparing original and level-4 blur accuracy at both output budgets](reports/figures/original_vs_blurred.png)
+
+<details>
+<summary>Five additional research charts</summary>
+
+#### Accuracy and uncertainty by output budget
+
+![Accuracy by output budget with source-level bootstrap intervals](reports/figures/accuracy_vs_budget.png)
+
+#### Mean response time by output budget
+
+![Mean response time for original and blurred images at both token caps](reports/figures/latency_vs_budget.png)
+
+#### Reasoning and completion token use
+
+![Reasoning and completion tokens by cap and condition, with baseline reasoning unrecorded](reports/figures/token_consumption.png)
+
+#### Abstentions and empty responses
+
+![Abstention and empty-response rates by cap and image condition](reports/figures/abstention_and_empty_rates.png)
+
+#### Accuracy by task category
+
+![Accuracy by task category, condition, and token cap](reports/figures/task_category_accuracy.png)
+
+</details>
+
+The paired gain on blurred images was **30 percentage points**, with a **95% source-level bootstrap interval of 0 to 60 points**. The two-sided exact McNemar test gave **p = 0.25** from three improvements and zero regressions. This pilot did not establish statistical significance at the 0.05 level.
+
+The pilot used synthetic development images, with only two sources per task. A single generation per condition leaves run-to-run variability unmeasured. The baseline lacks reasoning-token counts, and the source-level bootstrap can give coarse intervals on samples this small. The category charts are descriptive. The expanded run has no observed accuracy, token-use, or latency measurements.
+
+[512-token results](data/evaluation/openrouter-nemotron-nano-omni.csv) · [2,048-token results](data/evaluation/openrouter-nemotron-nano-omni-2048.csv) · [Analysis notebook](notebooks/phase6_blur_analysis.ipynb)
+
+## System architecture
+
+```mermaid
+flowchart LR
+    A["Seeded image and label generator"] --> B["Development and test datasets"]
+    B --> C["OpenCV degradation engine"]
+    B --> D["Experiment plan"]
+    C --> D
+    D --> E["Resumable evaluation runner"]
+    E --> F["Model provider interface"]
+    F --> G["OpenRouter / Ollama / Mock"]
+    G --> E
+    E <--> H["SQLite checkpoints and cache"]
+    E --> I["Results CSV"]
+    D --> J["Pandas, NumPy and SciPy"]
+    I --> J
+    J --> K["Jupyter notebook and Matplotlib charts"]
+```
+
+| Technology | Engineering and data science work |
+| --- | --- |
+| Python, Pillow, OpenCV | Seeded image generation, answer annotations, and controlled degradations |
+| OpenRouter, Ollama, mock provider | Multimodal request handling, model pinning, free-tier safeguards, and offline testing |
+| SQLite, JSON, CSV | Resumable runs, cache isolation by output cap, versioned plans, and auditable results |
+| Pandas, NumPy, SciPy | Outcome accounting, paired statistics, effect sizes, and source-level bootstrap intervals |
+| Matplotlib, Jupyter, Pytest | Reproducible figures, documented analysis, and automated regression tests |
+
+## Experimental methodology
+
+1. **Generate the benchmark.** Create 200 labeled images across object counting, spatial reasoning, chart interpretation, text recognition, and pattern recognition. The development split has 50 images and the held-out test split has 150. Their default seeds are `4101` and `8209`.
+2. **Create matched variants.** Apply Gaussian blur, noise, dimming, downsampling, and JPEG compression independently at four severities. Gaussian blur uses sigma values of 1.5, 3, 6, and 12 pixels. Every variant keeps the original question, answer, and source ID.
+3. **Evaluate pinned conditions.** Request a short answer or `ABSTAIN`, grade by normalized exact match, and record response time, token counts, and outcome. The runner enforces zero prices on OpenRouter requests, rejects a mismatched model ID, and checkpoints when it must pause.
+4. **Preserve the denominator.** Incorrect answers, explicit abstentions, and empty completions count as non-correct model outcomes. Pending cases, rate-limit pauses, and API errors are listed separately and excluded from accuracy. An unobserved condition has blank metrics.
+5. **Pair by source image.** Resample independent source images 10,000 times for percentile bootstrap intervals. Use the exact McNemar test for changes in paired binary outcomes and report accuracy differences in percentage points. These comparisons are exploratory.
+6. **Expand the severity study.** The published plan samples four development images per category using seed `6101` and shuffles their five conditions using seed `6209`. The first request hit the free quota. The remaining work is checkpointed.
+
+[Dataset and experiment settings](data/evaluation/experiments.json) · [Expanded plan](data/evaluation/blur-phase6-plan.json) · [Expanded settings](data/evaluation/blur-phase6-config.json) · [Coverage summary](data/evaluation/blur-phase6-summary.csv)
+
+## Install and reproduce
+
+From the repository root with Python 3.11 or newer:
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,analysis]"
 ```
 
-On Windows PowerShell, use `py -m venv .venv` to create the environment and `.venv\Scripts\Activate.ps1` to activate it. Then run the same install command.
+On Windows PowerShell, create the environment with `py -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1`.
 
-The virtual environment keeps this project's packages separate from other Python projects. The editable install lets Python pick up changes in `src/modelstress/` without reinstalling the package. The `dev` extra installs Pytest along with the project dependencies.
+### Rebuild the published analysis offline
 
-## Run the tests
+The repository includes the plans and result CSVs. The notebook regenerates the figures locally and makes no model requests.
+
+```sh
+jupyter nbconvert --to notebook --execute --inplace notebooks/phase6_blur_analysis.ipynb
+```
+
+### Rebuild images and run a local smoke test
+
+```sh
+python -m modelstress.dataset
+python -m modelstress.transform
+python -m modelstress.evaluate run --plan data/evaluation/pilot.json \
+  --output data/evaluation/local-smoke.csv --provider mock
+```
+
+Generated images and SQLite state stay local. Experimental CSVs, plans, and analysis figures are included in Git. Use fresh destination paths for new measurements.
+
+### Resume the expanded experiment
+
+Once the free quota is available, set `OPENROUTER_API_KEY` in the local, ignored `.env` file and run the following. Reuse the same CSV and local SQLite state to resume an existing run. On a fresh clone, choose a new output CSV path because the published checkpoint CSV comes without its local SQLite state.
+
+```sh
+python -m modelstress.evaluate run --plan data/evaluation/blur-phase6-plan.json \
+  --output data/evaluation/blur-phase6-results.csv --state data/evaluation/blur-phase6.sqlite \
+  --provider openrouter --model nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
+  --max-output-tokens 2048 --max-spend 0 --max-requests 101 \
+  --request-delay 6 --rate-retries 0
+```
+
+The attempt limit includes the saved quota rejection. After the CSV changes, rerun the notebook to refresh the coverage, severity comparisons, and figures.
+
+### Automated tests
 
 ```sh
 python -m pytest
 ```
 
-The tests check dependency imports, dataset structure, image uniqueness, seed reproducibility, and labels recovered from rendered images.
+The 58 tests cover dataset reproducibility, degradation severity, model request handling with mock transports, checkpoint resumption, rate limits, cache isolation, and statistical analysis. The suite makes no live inference requests.
 
-## Project layout
+## Project status and roadmap
 
-| Path | Purpose |
+| Status | Scope |
 | --- | --- |
-| `src/modelstress/` | Python package |
-| `tests/` | Automated tests |
-| `pyproject.toml` | Package metadata, dependencies, and Pytest settings |
-| `AGENTS.md` | Instructions for coding agents |
-| `.venv/` | Local virtual environment, ignored by Git |
+| Completed | Dataset generation, degradation engine, provider integration, evaluation runner, two 20-case fixed-model pilots, and statistical analysis pipeline |
+| Paused | Expanded 100-case development blur study, blocked by free API quota |
+| Planned | Complete the severity study, then evaluate the held-out test split |
+| Planned | Repeat conditions to estimate generation variability, compare pinned models, and extend the study to the other degradation types |
 
-OpenCV and Pillow provide image-processing tools. NumPy handles arrays of pixel values, Pandas handles tabular results, and Pytest runs the tests. The headless OpenCV package supports image processing without desktop window dependencies.
-
-## Generate and inspect the dataset
-
-From the repository root with the virtual environment active, run:
-
-```sh
-python -m modelstress.dataset
-```
-
-The generator saves 200 PNGs under `data/generated/`. Each split has folders for object counting, spatial reasoning, chart interpretation, text recognition, and pattern recognition.
-
-| Split | Images per category | Total images | Default seed |
-| --- | ---: | ---: | ---: |
-| `dev` | 10 | 50 | 4101 |
-| `test` | 30 | 150 | 8209 |
-
-Use the development split to try ideas and the test split for final evaluation. The generator skips exact duplicate images across the dataset. Each category folder contains an `annotations.json` file. Find a row's `image` filename in the same folder and open the PNG in your image viewer. The row gives you the corresponding `question` and expected `answer` as text. You can start with `data/generated/dev/object_counting/`.
-
-`data/generated/dataset.json` records the seeds and split sizes. Use the same seeds and Python and Pillow versions to reproduce the output. To generate into a different folder, use:
-
-```sh
-python -m modelstress.dataset --output data/another-run --dev-seed 4101 --test-seed 8209
-```
-
-Choose a new or empty output folder for each run. Git ignores the default generated folder.
-
-## Transform the dataset
-
-After generating the source images, run:
-
-```sh
-python -m modelstress.transform
-```
-
-The engine uses OpenCV to create 20 variants per original. It applies each transformation independently at levels 1 through 4, from mildest to strongest.
-
-| Transformation | Level 1 | Level 2 | Level 3 | Level 4 |
-| --- | ---: | ---: | ---: | ---: |
-| Gaussian blur (sigma in pixels) | 1.5 | 3 | 6 | 12 |
-| Gaussian noise (standard deviation on a 0–255 scale) | 8 | 18 | 35 | 60 |
-| Brightness multiplier | 0.8 | 0.6 | 0.4 | 0.2 |
-| Resolution scale per dimension | 0.75 | 0.5 | 0.25 | 0.125 |
-| JPEG quality | 70 | 40 | 20 | 5 |
-
-The output goes to `data/transformed/` and preserves the source split and category folders. Each image filename contains its original ID, transformation, and severity. Each category's `annotations.json` also records these fields, the settings used, and the original question and answer. The JPEG variants are saved as `.jpg`. The other variants are PNGs, and reduced-resolution PNGs retain their smaller dimensions.
-
-Open a grid in `data/transformed/comparisons/` to see one development example per category. Each row puts an original next to all four severity levels. The resolution row enlarges its lower-resolution examples for easier viewing.
-
-The default noise seed is `2026`. Use `--seed` to change it, `--source` to select an existing generated dataset, or `--output` to select a new destination for another run. The default output folder is ignored by Git.
-
-## Ask a vision model
-
-Save the `OPENROUTER_API_KEY` assignment in the local `.env` file at the repository root. An editable checkout resolves this file from the repository even when launched from another working directory. If the file has no usable key, ModelStress checks the process environment. Run these commands from the root with the virtual environment active:
-
-```sh
-python -m modelstress.infer list-models
-python -m modelstress.infer ask \
-  --image data/generated/dev/object_counting/dev_object_counting_001.png \
-  --question "How many triangles are in the image?" \
-  --output data/inference/sample.jsonl
-```
-
-The default, `openrouter/free`, selects an available free model that accepts images. To compare a specific model across runs, add `--model` followed by an ID from `list-models`, such as `google/gemma-4-31b-it:free` when listed. ModelStress checks explicit IDs against the live catalog and sets zero price caps for prompts, completions, images, and requests. The catalog lookup needs no API key. [OpenRouter free model routing](https://openrouter.ai/openrouter/free) · [OpenRouter price caps](https://openrouter.ai/docs/guides/routing/provider-selection#max-price)
-
-Add `--provider mock` for a fixed answer without an API call. For local inference, start Ollama with cloud features disabled, install a local vision model, and add `--provider ollama --model gemma3:4b` or use the tag of another installed vision model. ModelStress connects to Ollama on port 11434. [Ollama cloud settings](https://github.com/ollama/ollama/blob/main/docs/faq.mdx#how-do-i-disable-ollamas-cloud-features) · [Ollama chat API](https://docs.ollama.com/api/chat)
-
-The command prints one JSON record with the image, question, requested and reported model, answer, response time in seconds, token counts, and estimated cost in USD. `--output` also appends that record to a JSON Lines file. Missing provider token counts appear as `null`. Python callers can use the same `VisionProvider.answer(image, question)` interface with any of the three provider classes in `modelstress.providers`.
-
-## Run an evaluation experiment
-
-Prepare a plan from the repository root. This example takes the first two development originals in each category by ID, then pairs each with its level-4 blur variant. It produces 20 evaluations from 10 source images and makes no inference calls.
-
-```sh
-python -m modelstress.evaluate prepare --split dev --per-category 2 \
-  --transformation blur --severity 4 --plan data/evaluation/pilot.json
-python -m modelstress.evaluate run --plan data/evaluation/pilot.json \
-  --output data/evaluation/mock.csv --provider mock --mock-answer 3
-```
-
-For a real model, use the same plan and a different output CSV. The following command uses OpenRouter's free vision router. Add `--model` with an ID from `python -m modelstress.infer list-models` to evaluate a specific free model.
-
-```sh
-python -m modelstress.evaluate run --plan data/evaluation/pilot.json \
-  --output data/evaluation/openrouter.csv --provider openrouter \
-  --max-spend 0 --max-requests 20
-```
-
-Use `--provider ollama --model <local-vision-tag>` for local inference. For other plans, use `--split test` for held-out images, omit `--per-category` to include the whole split, or omit `--transformation` for a clean-only experiment. Choose a new plan path when preparing another plan.
-
-The CSV includes the original image ID, condition, model answer, expected answer, response time, usage, estimated cost, and status. The runner asks for a short answer or `ABSTAIN`. It scores normalized exact matches, tolerating case, surrounding punctuation, and number words from zero to ten. The `correct` column is blank for `api_error` and `abstention`, which are tracked separately from `incorrect`.
-
-Resume with the same plan, model, CSV path, and SQLite state file. Completed cases are kept. Add `--retry-errors` to retry API errors. The SQLite file checkpoints each result and caches successful provider responses by provider, requested model, image bytes, and prompt. A new CSV can reuse those responses at no additional cost. Use a different `--state` and output path for a fresh measurement, especially when benchmarking a router that can select different models. Cached rows retain the original response time and cost and show zero in `run_cost_usd`.
-
-The default dollar limit is zero, and the OpenRouter provider enforces zero prices before each inference request. If a provider unexpectedly reports spend over the configured limit, the runner records that response and stops before the next uncached request. `--max-requests` limits lifetime uncached attempts for that experiment, including API errors. Raise it and rerun to continue a paused experiment.
-
-### Pinned free-model runs and rate limits
-
-For a paired comparison, use an explicit free vision model ID from `python -m modelstress.infer list-models`. OpenRouter fallback is disabled and a response reporting a different model is rejected. Use a separate CSV from any router experiment.
-
-```sh
-python -m modelstress.evaluate run --plan data/evaluation/pilot.json \
-  --output data/evaluation/openrouter-gemma-4-31b.csv --provider openrouter \
-  --model google/gemma-4-31b-it:free --max-spend 0 --max-requests 24 \
-  --request-delay 4 --rate-retries 2 --backoff-base 5 --max-retry-wait 30
-```
-
-The runner waits between uncached requests. On HTTP 429, it doubles the backoff on each retry and honors longer server wait hints. It checkpoints and pauses when the service indicates quota exhaustion, the wait exceeds `--max-retry-wait`, or the retry budget runs out. Rerun the same command after the cooldown or quota reset. Every retry counts toward `--max-requests`. The CSV tracks retries, and a pending rate-limited case uses status `rate_limited`.
-
-An explicit refusal or uncertainty response uses status `abstention`. A completion without visible answer text uses `empty_response`. OpenRouter's reported finish reason is available in the CSV to help diagnose truncated or blank completions.
-
-### Compare OpenRouter output limits
-
-The default output cap is 512 tokens. Pass `--max-output-tokens 2048` and choose a separate output CSV to compare a higher cap on the same plan and model. The cache distinguishes output caps. The CSV logs the configured cap and the provider's reasoning token count when available. A blank reasoning-token field means the count was unavailable, including in earlier results saved before this field was recorded.
-
-The published pilot plan and run settings are in `data/evaluation/pilot.json` and `data/evaluation/experiments.json`. Regenerate `data/generated/` and `data/transformed/` with the commands above before running the published plan. Use a new CSV filename for a fresh run. Generated images and local SQLite checkpoints are ignored by Git.
+[MIT License](LICENSE)

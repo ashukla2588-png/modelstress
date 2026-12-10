@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import random
 import re
 import sqlite3
 import tempfile
@@ -65,8 +66,13 @@ def score(answer, expected):
     return "correct" if actual == target else "incorrect"
 
 
-def prepare_plan(source, transformed, split, per_category, transformation, severity):
-    """Select originals and optionally pair each with a single degradation."""
+def prepare_plan(source, transformed, split, per_category, transformation, severity, *,
+                 all_severities=False, order_seed=None, selection_seed=None):
+    """Select originals and pair them with the requested degradations."""
+    if all_severities and not transformation:
+        raise ValueError("Select a transformation to include all severities.")
+    levels = range(1, 5) if all_severities else (severity,)
+    selection = random.Random(selection_seed) if selection_seed is not None else None
     cases = []
     for manifest in sorted((source / split).glob("*/annotations.json")):
         category = manifest.parent.name
@@ -77,9 +83,12 @@ def prepare_plan(source, transformed, split, per_category, transformation, sever
         if transformation:
             path = transformed / split / category / "annotations.json"
             variants = {
-                row["original_id"]: row for row in json.loads(path.read_text(encoding="utf-8"))
-                if row["transformation"] == transformation and row["severity"] == severity
+                (row["original_id"], row["severity"]): row
+                for row in json.loads(path.read_text(encoding="utf-8"))
+                if row["transformation"] == transformation and row["severity"] in levels
             }
+        if selection is not None and per_category is not None:
+            originals = selection.sample(originals, per_category)
         for original in originals[:per_category]:
             original_id = original["id"]
             base = {
@@ -91,19 +100,21 @@ def prepare_plan(source, transformed, split, per_category, transformation, sever
                 "image": str(manifest.parent / original["image"]),
                 "transformation": "clean", "severity": 0,
             })
-            if transformation:
-                if original_id not in variants:
-                    raise ValueError(f"No {transformation} level {severity} variant for {original_id}.")
-                variant = variants[original_id]
+            for level in levels if transformation else ():
+                if (original_id, level) not in variants:
+                    raise ValueError(f"No {transformation} level {level} variant for {original_id}.")
+                variant = variants[original_id, level]
                 if (variant["question"], variant["answer"]) != (base["question"], base["expected_answer"]):
                     raise ValueError(f"Annotations differ for {original_id}.")
                 cases.append({
-                    **base, "case_id": f"{category}/{original_id}/{transformation}/{severity}",
+                    **base, "case_id": f"{category}/{original_id}/{transformation}/{level}",
                     "image": str(transformed / split / category / variant["image"]),
-                    "transformation": transformation, "severity": severity,
+                    "transformation": transformation, "severity": level,
                 })
     if not cases:
         raise ValueError(f"No source examples found for split {split}.")
+    if order_seed is not None:
+        random.Random(order_seed).shuffle(cases)
     return cases
 
 
@@ -284,6 +295,9 @@ def main():
     prepare.add_argument("--per-category", type=int)
     prepare.add_argument("--transformation", choices=("blur", "noise", "brightness", "resolution", "jpeg"))
     prepare.add_argument("--severity", type=int, choices=range(1, 5), default=4)
+    prepare.add_argument("--all-severities", action="store_true")
+    prepare.add_argument("--order-seed", type=int, help="Seed for shuffling evaluation order")
+    prepare.add_argument("--selection-seed", type=int, help="Seed for sampling within categories")
     prepare.add_argument("--plan", type=Path, required=True)
     run = commands.add_parser("run", help="Evaluate a prepared plan")
     run.add_argument("--plan", type=Path, required=True)
@@ -307,7 +321,8 @@ def main():
             if args.per_category is not None and args.per_category < 1:
                 raise ValueError("--per-category must be positive.")
             cases = prepare_plan(args.source, args.transformed, args.split, args.per_category,
-                                 args.transformation, args.severity)
+                                 args.transformation, args.severity, all_severities=args.all_severities,
+                                 order_seed=args.order_seed, selection_seed=args.selection_seed)
             args.plan.parent.mkdir(parents=True, exist_ok=True)
             with args.plan.open("x", encoding="utf-8") as file:
                 json.dump(cases, file, indent=2)

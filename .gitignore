@@ -233,3 +233,7 @@ __marimo__/
 !/data/evaluation/openrouter-free-availability.jsonl
 
 .DS_Store
+!/data/evaluation/blur-phase6-plan.json
+!/data/evaluation/blur-phase6-config.json
+
+.ipynb_checkpoints/
