@@ -261,3 +261,68 @@ npm --prefix frontend run dev
 Open `http://127.0.0.1:5173`. Vite proxies same-origin `/api` requests to the local FastAPI instance. Both servers bind to loopback. The browser needs no API key. The API returns development images only and redacts credential-like answer text. When evaluation files advance, reimport and reload the dashboard.
 
 Run `npm --prefix frontend test` for UI tests and `npm --prefix frontend run build` for the TypeScript and production build checks. To inspect the production build locally with FastAPI still running, run `npm --prefix frontend run preview` and open `http://127.0.0.1:4173`.
+
+## Phase 10 · Production staging
+
+```mermaid
+flowchart LR
+    Browser -->|Same-origin HTTP on loopback| Gateway["Non-root Nginx · frontend assets"]
+    Gateway -->|GET /api · internal network| API["Non-root FastAPI · public read-only mode"]
+    API --> Index["Immutable SQLite index"]
+    API --> Images["Development images only"]
+    Results["Published plans and result CSVs"] --> Build["Offline snapshot build"]
+    Build --> Index
+    Build --> Images
+```
+
+### Start from a clean checkout
+
+With Docker Engine or Docker Desktop and Docker Compose v2 installed, run from the repository root:
+
+```sh
+docker compose --env-file /dev/null up --build --wait
+```
+
+Open **http://127.0.0.1:8080**. No key or local Python or Node installation is needed for the container build. The only published port is the loopback gateway. Compose uses an internal network for FastAPI and gives both services read-only filesystems, non-root users, health checks, dropped capabilities, and restart policies. The API opens SQLite in immutable read-only mode. Nginx permits GET and HEAD only, strips authorization and cookies from upstream requests, and applies a same-origin Content Security Policy and response hardening headers. Public mode disables API documentation. TLS termination is a hosting concern. The loopback staging URL uses HTTP.
+
+The backend build creates only the 50 development originals and their 1,000 degraded variants. It extracts 32 features per image and imports the checked-in development outcomes with networking disabled for snapshot generation. The final image contains development image bytes and a serving index. The 150 held-out originals and 3,150 total held-out image records are represented by aggregate counts alone. The build-context allowlist excludes local datasets, SQLite checkpoints, and `.env`. Source CSVs remain outside the serving image.
+
+```sh
+python3 deploy/smoke.py
+docker compose --env-file /dev/null down
+```
+
+### Refresh results and measure the containers
+
+Finish or resume the experiment in the research environment, then review and update its published result CSV and summary. Rebuild and replace the staging containers with the same `up --build --wait` command. The image build uses the published CSV snapshot. It never opens a local experiment checkpoint or starts a model evaluation. If you add a new experiment, add its reviewed plan and CSV to the importer and Docker context allowlist before rebuilding.
+
+```sh
+docker image inspect modelstress-backend:staging modelstress-frontend:staging \
+  --format '{{join .RepoTags ", "}} {{.Size}} bytes'
+docker stats --no-stream
+python3 deploy/smoke.py --load-seconds 12
+```
+
+Sample `docker stats` during the workload from a second terminal. The [CI workflow](.github/workflows/ci.yml) runs tests, linting, frontend type and build checks, dependency audits, local Compose builds, container smoke tests, resource sampling, and image vulnerability and secret scans. It does not publish images or deploy the site.
+
+### Local resource measurements
+
+The native macOS run used the production frontend assets, Nginx configuration with loopback paths, and the public-mode backend with the same SQLite snapshot. It started in about **1.0 second** after the snapshot was ready. Snapshot generation took about **32 seconds** on this machine. The load sample used four concurrent clients covering the frontend shell, severity accuracy, dataset listing, and training readiness for 12 seconds. It excludes large image downloads and is a local loopback measurement.
+
+| Component | Warm idle RSS | Peak RSS | Mean CPU during sample, one core = 100% |
+| --- | ---: | ---: | ---: |
+| FastAPI | 184 MiB | 207 MiB | 131% |
+| Nginx master and worker combined | 4.5 MiB | 4.6 MiB | 20% |
+
+The sample served about 4,172 requests per second locally. Development image directories used about **131 MiB**, the SQLite index **1.5 MiB**, and frontend assets **1.4 MiB**. These measurements exclude the Python environment, base images, and OS layers. Docker Engine was unavailable on the review machine. Final container image sizes, Linux container resource usage, and actual Compose startup remain to be measured on a Docker host or by CI.
+
+### Hosting evaluation
+
+| Option | Fit and trade-offs |
+| --- | --- |
+| Render Free web service | Best candidate for the full interactive portfolio if the proxy and API are packaged as one service to preserve same-origin routing. Free compute provides 512 MB RAM and 0.1 CPU. It sleeps after 15 idle minutes and can take about a minute to wake. There are 750 free instance hours per workspace per month, ephemeral storage, and 5 GB monthly outbound bandwidth on the current Hobby plan. The immutable snapshot fits the storage model. The single-service package and hosted performance still need validation. [Free service limits](https://render.com/docs/free) · [Compute plans](https://render.com/docs/compute-plans) · [Bandwidth](https://render.com/docs/outbound-bandwidth) |
+| Cloudflare Pages or GitHub Pages | Good for an always-available static portfolio companion with screenshots and published findings. Static hosting cannot run these FastAPI/SQLite containers. Cloudflare Pages static requests are free and unlimited. A proxy function would consume Workers quota. GitHub Pages has a soft bandwidth limit of 100 GB per month and a 1 GB published site limit. [Cloudflare Pages pricing](https://developers.cloudflare.com/pages/functions/pricing/) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) |
+| Fly.io trial | Useful for an evaluation with a short lifetime. The trial lasts up to seven days and includes two VM hours, with automatic trial machine stops. An ongoing recruiter link would require a paid plan. [Fly.io trial](https://fly.io/docs/about/free-trial/) |
+| AWS | Lightsail Containers offers an HTTPS endpoint and predictable pricing. At review time the Nano node listed $7/month, 512 MB RAM, 0.25 shared vCPU, and 500 GB monthly transfer per container service. ECS Express Mode is the managed alternative for new accounts, with charges for underlying resources. App Runner is closed to new customers. AWS credits are temporary and eligibility varies. [Lightsail pricing](https://aws.amazon.com/lightsail/pricing/) · [AWS container services](https://docs.aws.amazon.com/decision-guides/latest/decision-guides/choosing-aws-container-service.html) · [AWS Free Tier](https://docs.aws.amazon.com/us_en/awsaccountbilling/latest/aboutv2/free-tier.html) |
+
+For a recruiter-facing portfolio, start with a static project summary as a fallback and validate a single-service Render build for the interactive link before sharing it. The cold-start delay is more significant for a first visit than the native process startup measurement. Measure hosted image traffic and response time before deciding whether to pay for always-on hosting. No hosting resources have been provisioned.

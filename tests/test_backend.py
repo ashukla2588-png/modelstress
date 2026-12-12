@@ -1,6 +1,5 @@
 import csv
 import json
-from pathlib import Path
 
 import pytest
 
@@ -183,3 +182,58 @@ def test_dashboard_fields_and_filters(snapshot):
     assert usage["count"] == sum(usage["counts"]) == 1
     assert client.get("/analysis/features/unknown").status_code == 404
     assert client.get("/analysis/training-readiness").json()["source_partitions"]["research_test_locked"] == 3
+
+
+def test_public_snapshot_keeps_aggregate_holdout_and_is_immutable(snapshot):
+    from sqlalchemy import func, select, text
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    from modelstress.backend import LockedImage
+
+    _, root = snapshot
+    path = root / "public.sqlite"
+    engine = database(path)
+    counts = import_snapshot(engine, root, public=True)
+    assert counts["development_images"] == 3 and counts["locked_images"] == 0
+    engine.dispose()
+    read_only = database(path, read_only=True)
+    with Session(read_only) as db:
+        assert db.scalar(select(func.count()).select_from(LockedImage)) == 0
+        with pytest.raises(OperationalError, match="readonly"):
+            db.execute(text("DELETE FROM images"))
+    read_only.dispose()
+    with TestClient(create_app(root, path, public=True)) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}
+        assert client.get("/dataset/coverage").json() == {
+            "total": 3153, "development": 3, "research_test_locked": 3150,
+        }
+        assert client.get("/analysis/training-readiness").json()["source_partitions"]["research_test_locked"] == 150
+        assert client.get("/docs").status_code == 404
+        assert client.get("/openapi.json").status_code == 404
+        assert client.post("/infer").status_code == 404
+        assert client.patch("/experiments/openrouter-nemotron-nano-omni").status_code == 405
+
+
+def test_public_index_concurrent_readers(snapshot):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    _, root = snapshot
+    engine = database(root / "index.sqlite", read_only=True)
+    ready = Barrier(8, timeout=5)
+
+    def read():
+        with Session(engine) as db:
+            assert db.scalar(text("SELECT count(*) FROM images")) == 3
+            ready.wait()
+            return db.scalar(text("SELECT count(*) FROM images"))
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert list(pool.map(lambda _: read(), range(8))) == [3] * 8
+    finally:
+        engine.dispose()

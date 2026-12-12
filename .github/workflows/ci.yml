@@ -1,0 +1,124 @@
+name: ModelStress CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -c deploy/requirements-serving.txt -e ".[dev,analysis,backend]" ruff pip-audit
+      - run: ruff check src tests deploy
+      - run: python -m pytest
+      - run: pip-audit --skip-editable
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=moderate
+
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_DISABLE_ENV_FILE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify Docker build context
+        run: |
+          context_dir=$(mktemp -d)
+          trap 'rm -rf "$context_dir"' EXIT
+          fixture="$context_dir/fixture"
+          mkdir -p "$fixture/data/evaluation" "$fixture/data/generated/test" \
+            "$fixture/frontend/node_modules" "$fixture/frontend/dist" "$fixture/.venv"
+          cp .dockerignore pyproject.toml "$fixture/"
+          cp data/evaluation/pilot.json "$fixture/data/evaluation/"
+          cp -a frontend/src "$fixture/frontend/"
+          touch "$fixture/.env" "$fixture/.venv/probe" "$fixture/data/generated/test/probe.png" \
+            "$fixture/frontend/node_modules/probe.js" "$fixture/frontend/dist/probe.js" \
+            "$fixture/data/evaluation/probe.sqlite"
+          docker build -f - --output "type=local,dest=$context_dir/output" "$context_dir/fixture" <<'EOF'
+          FROM scratch
+          COPY . /
+          EOF
+          test -f "$context_dir/output/pyproject.toml"
+          test -f "$context_dir/output/data/evaluation/pilot.json"
+          test -f "$context_dir/output/frontend/src/main.tsx"
+          test ! -e "$context_dir/output/.env"
+          test ! -e "$context_dir/output/data/generated"
+          test ! -e "$context_dir/output/frontend/node_modules"
+          test ! -e "$context_dir/output/frontend/dist"
+          test ! -e "$context_dir/output/.venv"
+          test ! -e "$context_dir/output/data/evaluation/probe.sqlite"
+      - name: Build production images
+        id: build
+        run: |
+          docker compose config --quiet
+          docker compose build
+          docker image inspect modelstress-backend:staging modelstress-frontend:staging \
+            --format '{{join .RepoTags ", "}} {{.Size}} bytes user={{.Config.User}}'
+      - name: Smoke test and sample resources
+        run: |
+          docker compose up --no-build --wait --wait-timeout 90
+          docker compose exec -T backend sh -ec 'test "$(id -u)" -ne 0; test ! -e /app/data/generated/test; test ! -e /app/data/transformed/test; test ! -e /app/data/evaluation; test ! -e /app/.env'
+          docker compose exec -T backend python -c 'import sqlite3; db = sqlite3.connect("file:/app/data/backend/index.sqlite?mode=ro", uri=True); assert db.execute("SELECT count(*) FROM locked_images").fetchone() == (0,); assert db.execute("SELECT sources, images FROM holdout_totals").fetchone() == (150, 3150)'
+          docker compose exec -T frontend sh -ec 'test "$(id -u)" -ne 0'
+          docker compose exec -T backend du -sk /app/data/generated /app/data/transformed /app/data/backend
+          docker compose exec -T frontend du -sk /usr/share/nginx/html
+          docker stats --no-stream
+          python3 deploy/smoke.py --load-seconds 12 &
+          workload=$!
+          sleep 4
+          docker stats --no-stream
+          wait "$workload"
+      - name: Scan backend image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: modelstress-backend:staging
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Scan frontend image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: modelstress-frontend:staging
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Remove local staging containers
+        if: always()
+        run: docker compose down

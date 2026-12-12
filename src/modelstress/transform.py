@@ -76,7 +76,7 @@ def write_comparison(original, variants, path):
         raise OSError(f"Could not save comparison: {path}")
 
 
-def transform_dataset(source: Path, output: Path, *, seed: int = 2026) -> int:
+def transform_dataset(source: Path, output: Path, *, seed: int = 2026, previews: bool = True) -> int:
     """Transform annotated images and publish the completed dataset."""
     source, output = source.resolve(), output.resolve()
     if output == source or source in output.parents:
@@ -93,7 +93,8 @@ def transform_dataset(source: Path, output: Path, *, seed: int = 2026) -> int:
     with TemporaryDirectory(dir=output.parent, prefix=".modelstress-") as temporary:
         staging = Path(temporary) / "dataset"
         comparisons = staging / "comparisons"
-        comparisons.mkdir(parents=True)
+        if previews:
+            comparisons.mkdir(parents=True)
         for manifest in manifests:
             split, category = manifest.relative_to(source).parts[:2]
             folder = staging / split / category
@@ -108,7 +109,7 @@ def transform_dataset(source: Path, output: Path, *, seed: int = 2026) -> int:
                     raise ValueError(f"Could not read original image: {original_path}")
                 identity = f"{seed}/{split}/{category}/{original_id}"
                 noise_seed = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8])
-                preview = split == "dev" and index == 0
+                preview = previews and split == "dev" and index == 0
                 variants = {}
                 for transformation, (parameter, levels) in PARAMETERS.items():
                     variants[transformation] = []

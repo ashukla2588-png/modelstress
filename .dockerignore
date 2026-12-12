@@ -1,0 +1,27 @@
+# Keep exceptions at file level. Directory exceptions also re-include descendants.
+**
+!pyproject.toml
+!README.md
+!src/modelstress/*.py
+!frontend/index.html
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/*.ts
+!frontend/src/*.tsx
+!frontend/src/*.css
+!deploy/nginx.conf
+!deploy/requirements-serving.txt
+!data/evaluation/pilot.json
+!data/evaluation/experiments.json
+!data/evaluation/blur-phase6-config.json
+!data/evaluation/blur-phase6-plan.json
+!data/evaluation/blur-phase6-results.csv
+!data/evaluation/mock.csv
+!data/evaluation/mock-cached.csv
+!data/evaluation/openrouter.csv
+!data/evaluation/openrouter-gemma-4-31b.csv
+!data/evaluation/openrouter-muse-ember-1.1.csv
+!data/evaluation/openrouter-nemotron-nano-omni.csv
+!data/evaluation/openrouter-nemotron-nano-omni-2048.csv

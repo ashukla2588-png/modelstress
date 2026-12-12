@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import JSON, ForeignKey, create_engine, delete, func, inspect, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.pool import QueuePool
 
 from modelstress.features import FEATURE_COLUMNS, OBSERVED
 
@@ -67,6 +69,13 @@ class Image(ImageRecord, Base):
 
 class LockedImage(ImageRecord, Base):
     __tablename__ = "locked_images"
+
+
+class HoldoutTotals(Base):
+    __tablename__ = "holdout_totals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sources: Mapped[int]
+    images: Mapped[int]
 
 
 class Experiment(Base):
@@ -307,11 +316,20 @@ def initialize_index(engine):
                 connection.exec_driver_sql(f"ALTER TABLE results ADD COLUMN {name} {kind}")
 
 
-def import_snapshot(engine, root):
+def import_snapshot(engine, root, *, public=False):
     """Atomically replace the local index using only known source artifacts."""
     root = root.resolve()
     images = read_images(root, "dev", Image)
-    locked = read_images(root, "test", LockedImage)
+    locked = {} if public else read_images(root, "test", LockedImage)
+    if public:
+        from modelstress.dataset import RENDERERS, SPLITS
+        from modelstress.transform import PARAMETERS
+
+        sources = SPLITS["test"][0] * len(RENDERERS)
+        locked_count = sources * (1 + sum(len(levels) for _, levels in PARAMETERS.values()))
+    else:
+        sources = len({image.original_id for image in locked.values()})
+        locked_count = len(locked)
     if not images:
         raise ValueError("Generate the development dataset before importing.")
     folder = root / "data/evaluation"
@@ -321,7 +339,7 @@ def import_snapshot(engine, root):
     experiments, evaluations = [], []
     for name, (plan_name, provider, budget) in RUNS.items():
         source = folder / f"{name}.csv"
-        checkpoint = checkpoint_rows(folder, source, name)
+        checkpoint = [] if public else checkpoint_rows(folder, source, name)
         if not source.is_file() and not checkpoint:
             continue
         source_rows = [row for row in artifact_rows(source) if row["split"] == "dev"] if source.is_file() else []
@@ -374,20 +392,29 @@ def import_snapshot(engine, root):
             ))
     initialize_index(engine)
     with Session(engine) as session, session.begin():
-        for table in (Result, Experiment, Image, LockedImage):
+        for table in (Result, Experiment, Image, LockedImage, HoldoutTotals):
             session.execute(delete(table))
         session.add_all(images.values())
         session.add_all(locked.values())
+        session.add(HoldoutTotals(id=1, sources=sources, images=locked_count))
         session.flush()
         session.add_all(experiments)
         session.flush()
         session.add_all(evaluations)
-    return {"images": len(images) + len(locked), "development_images": len(images),
-            "locked_images": len(locked), "experiments": len(experiments),
-            "evaluations": len(evaluations)}
+    counts = {"images": len(images) + len(locked), "development_images": len(images),
+              "locked_images": len(locked), "experiments": len(experiments),
+              "evaluations": len(evaluations)}
+    if public:
+        counts["locked_image_count"] = locked_count
+    return counts
 
 
-def database(path):
+def database(path, *, read_only=False):
+    if read_only:
+        uri = path.resolve().as_uri() + "?mode=ro&immutable=1"
+        return create_engine("sqlite://", poolclass=QueuePool, creator=lambda: sqlite3.connect(
+            uri, uri=True, check_same_thread=False,
+        ))
     path.parent.mkdir(parents=True, exist_ok=True)
     return create_engine(URL.create("sqlite", database=str(path)),
                          connect_args={"check_same_thread": False})
@@ -403,21 +430,31 @@ def outcome_summary(rows):
             "accuracy": counts["correct"] / completed if completed else None}
 
 
-def create_app(root=ROOT, db_path=None):
+def create_app(root=ROOT, db_path=None, *, public=False):
     root = root.resolve()
     path = db_path or root / "data/backend/index.sqlite"
 
     @asynccontextmanager
     async def lifespan(app):
-        engine = database(path)
+        engine = database(path, read_only=public)
         try:
-            initialize_index(engine)
+            if public:
+                with Session(engine) as db:
+                    if db.get(HoldoutTotals, 1) is None or db.scalar(
+                        select(func.count()).select_from(LockedImage)
+                    ):
+                        raise RuntimeError("A public index with aggregate-only holdout data is required.")
+                    if not db.scalar(select(func.count()).select_from(Image)):
+                        raise RuntimeError("The public index has no development images.")
+            else:
+                initialize_index(engine)
             app.state.engine = engine
             yield
         finally:
             engine.dispose()
 
-    app = FastAPI(title="ModelStress Research API", lifespan=lifespan)
+    docs = {} if not public else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="ModelStress Research API", lifespan=lifespan, **docs)
 
     def session():
         with Session(app.state.engine) as db:
@@ -434,10 +471,17 @@ def create_app(root=ROOT, db_path=None):
         return {"total": count, "limit": limit, "offset": offset,
                 "items": [schema.model_validate(row) for row in db.scalars(query.limit(limit).offset(offset))]}
 
+    @app.get("/healthz", include_in_schema=False)
+    def health(db: Session = Depends(session)):
+        if not db.scalar(select(Image.id).limit(1)):
+            raise HTTPException(503, "Research index unavailable.")
+        return {"status": "ok"}
+
     @app.get("/dataset/coverage")
     def coverage(db: Session = Depends(session)):
         development = db.scalar(select(func.count()).select_from(Image))
-        locked = db.scalar(select(func.count()).select_from(LockedImage))
+        totals = db.get(HoldoutTotals, 1)
+        locked = totals.images if totals else db.scalar(select(func.count()).select_from(LockedImage))
         return {"total": development + locked, "development": development, "research_test_locked": locked}
 
     @app.get("/dataset", response_model=Page[ImageInfo])
@@ -621,7 +665,10 @@ def create_app(root=ROOT, db_path=None):
         sources = list(db.execute(select(Image.original_id, Image.category).distinct()))
         development = pd.DataFrame(sources, columns=["original_id", "category"]).assign(split="dev")
         partitions = Counter(assign_splits(development).values())
-        partitions["research_test_locked"] = db.scalar(select(func.count(func.distinct(LockedImage.original_id))))
+        totals = db.get(HoldoutTotals, 1)
+        partitions["research_test_locked"] = (
+            totals.sources if totals else db.scalar(select(func.count(func.distinct(LockedImage.original_id))))
+        )
         # Locked research outcomes are outside this index.
         return {"labeled_observations": len(rows),
                 "unique_sources": len({image.original_id for _, image in rows}),
@@ -655,7 +702,7 @@ def create_app(root=ROOT, db_path=None):
     return app
 
 
-app = create_app()
+app = create_app(public=os.environ.get("MODELSTRESS_PUBLIC") == "1")
 
 
 def main():

@@ -123,7 +123,7 @@ RENDERERS = {
 }
 
 
-def generate_dataset(output: Path, *, dev_seed: int, test_seed: int) -> None:
+def generate_dataset(output: Path, *, dev_seed: int, test_seed: int, development_only: bool = False) -> None:
     """Write category manifests and PNGs under a new or empty directory."""
     if dev_seed == test_seed:
         raise ValueError("Development and test seeds must differ.")
@@ -132,7 +132,8 @@ def generate_dataset(output: Path, *, dev_seed: int, test_seed: int) -> None:
 
     fingerprints = set()
     seeds = {"dev": dev_seed, "test": test_seed}
-    for split, (count, _) in SPLITS.items():
+    selected_splits = {"dev": SPLITS["dev"]} if development_only else SPLITS
+    for split, (count, _) in selected_splits.items():
         rng = random.Random(seeds[split])
         for category, render in RENDERERS.items():
             folder = output / split / category
@@ -163,7 +164,7 @@ def generate_dataset(output: Path, *, dev_seed: int, test_seed: int) -> None:
         "image_size": [WIDTH, HEIGHT],
         "splits": {
             split: {"seed": seeds[split], "images_per_category": count}
-            for split, (count, _) in SPLITS.items()
+            for split, (count, _) in selected_splits.items()
         },
     }
     (output / "dataset.json").write_text(json.dumps(metadata, indent=2) + "\n",
