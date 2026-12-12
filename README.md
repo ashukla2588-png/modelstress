@@ -4,7 +4,7 @@
 
 Images in production arrive blurred, compressed, dark, noisy, or downsampled. A model that answers correctly on a clean image may give the wrong answer, abstain, or run out of output tokens on a degraded copy. ModelStress holds the question and expected answer constant across image variants so those failure modes can be measured separately.
 
-The repository combines a synthetic benchmark generator, a resumable evaluation runner, and a statistical analysis notebook. Two fixed-model blur pilots are complete. The expanded 100-case experiment is **paused after a free-quota rejection, with no completed model responses**.
+The repository combines a synthetic benchmark generator, a resumable evaluation runner, and a statistical analysis notebook. Two fixed-model blur pilots are complete. The expanded 100-case experiment is **at 52 of 100 observed model responses**.
 
 ## Research questions
 
@@ -57,7 +57,7 @@ Three previously blank blurred answers became correct at the higher cap. The fiv
 
 The paired gain on blurred images was **30 percentage points**, with a **95% source-level bootstrap interval of 0 to 60 points**. The two-sided exact McNemar test gave **p = 0.25** from three improvements and zero regressions. This pilot did not establish statistical significance at the 0.05 level.
 
-The pilot used synthetic development images, with only two sources per task. A single generation per condition leaves run-to-run variability unmeasured. The baseline lacks reasoning-token counts, and the source-level bootstrap can give coarse intervals on samples this small. The category charts are descriptive. The expanded run has no observed accuracy, token-use, or latency measurements.
+The pilot used synthetic development images, with only two sources per task. A single generation per condition leaves run-to-run variability unmeasured. The baseline lacks reasoning-token counts, and the source-level bootstrap can give coarse intervals on samples this small. The category charts are descriptive. Expanded-run measurements are interim until the planned cases are complete.
 
 [512-token results](data/evaluation/openrouter-nemotron-nano-omni.csv) · [2,048-token results](data/evaluation/openrouter-nemotron-nano-omni-2048.csv) · [Analysis notebook](notebooks/phase6_blur_analysis.ipynb)
 
@@ -95,7 +95,7 @@ flowchart LR
 3. **Evaluate pinned conditions.** Request a short answer or `ABSTAIN`, grade by normalized exact match, and record response time, token counts, and outcome. The runner enforces zero prices on OpenRouter requests, rejects a mismatched model ID, and checkpoints when it must pause.
 4. **Preserve the denominator.** Incorrect answers, explicit abstentions, and empty completions count as non-correct model outcomes. Pending cases, rate-limit pauses, and API errors are listed separately and excluded from accuracy. An unobserved condition has blank metrics.
 5. **Pair by source image.** Resample independent source images 10,000 times for percentile bootstrap intervals. Use the exact McNemar test for changes in paired binary outcomes and report accuracy differences in percentage points. These comparisons are exploratory.
-6. **Expand the severity study.** The published plan samples four development images per category using seed `6101` and shuffles their five conditions using seed `6209`. The first request hit the free quota. The remaining work is checkpointed.
+6. **Expand the severity study.** The published plan samples four development images per category using seed `6101` and shuffles their five conditions using seed `6209`. The first request hit the free quota. Resumed responses and any remaining work are checkpointed.
 
 [Dataset and experiment settings](data/evaluation/experiments.json) · [Expanded plan](data/evaluation/blur-phase6-plan.json) · [Expanded settings](data/evaluation/blur-phase6-config.json) · [Coverage summary](data/evaluation/blur-phase6-summary.csv)
 
@@ -138,11 +138,11 @@ Once the free quota is available, set `OPENROUTER_API_KEY` in the local, ignored
 python -m modelstress.evaluate run --plan data/evaluation/blur-phase6-plan.json \
   --output data/evaluation/blur-phase6-results.csv --state data/evaluation/blur-phase6.sqlite \
   --provider openrouter --model nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
-  --max-output-tokens 2048 --max-spend 0 --max-requests 101 \
+  --max-output-tokens 2048 --max-spend 0 --max-requests 102 \
   --request-delay 6 --rate-retries 0
 ```
 
-The attempt limit includes the saved quota rejection. After the CSV changes, rerun the notebook to refresh the coverage, severity comparisons, and figures.
+The attempt limit accounts for the two saved quota rejections. After the CSV changes, rerun the notebook to refresh the coverage, severity comparisons, and figures.
 
 ### Automated tests
 
@@ -189,8 +189,75 @@ The [training-readiness audit](reports/phase7-training-readiness.md) documents l
 | Status | Scope |
 | --- | --- |
 | Completed | Dataset generation, degradation engine, provider integration, evaluation runner, two 20-case fixed-model pilots, statistical analysis pipeline, and Phase 7 feature extraction and data preparation |
-| Paused | Expanded 100-case development blur study, blocked by free API quota |
+| In progress | Expanded 100-case development blur study, 52 observed model responses |
 | Planned | Complete the severity study, then evaluate the held-out test split |
 | Planned | Repeat conditions to estimate generation variability, compare pinned models, and extend the study to the other degradation types |
 
 [MIT License](LICENSE)
+
+## Phase 8 · Research API
+
+The FastAPI backend serves a read-only view of the local benchmark. SQLAlchemy builds a separate SQLite index from all 4,200 image records, published experiment plans and results, and feature tables when available. The 3,150 research-test records live in a separate locked table. Pydantic schemas document the public response fields. The backend never starts an inference run.
+
+With the project virtual environment active, run these commands from the repository root:
+
+```sh
+python -m pip install -e ".[dev,analysis,backend]"
+python -m modelstress.backend import
+python -m uvicorn modelstress.backend:app --host 127.0.0.1 --port 8000
+```
+
+On a fresh clone, first regenerate the images with `python -m modelstress.dataset` and `python -m modelstress.transform`. Run `python -m modelstress.features extract` if you want the feature endpoint populated. Open `http://127.0.0.1:8000/docs` for interactive Swagger documentation or `/openapi.json` for the schema.
+
+| Route | Returns |
+| --- | --- |
+| `GET /dataset` | Development images filtered by category, transformation, and severity |
+| `GET /dataset/coverage` | Counts for the full index and its development and locked partitions |
+| `GET /dataset/{image_id}/image` | PNG or JPEG bytes for an indexed development image |
+| `GET /dataset/{image_id}/features` | The 32 pixel measurements, when imported |
+| `GET /experiments` and `GET /experiments/{id}` | Experiment configuration and progress |
+| `GET /experiments/{id}/results` | Ordered evaluations and sanitized answers, filtered by status, model, category, degradation, or severity |
+| `GET /dataset/{image_id}/outcomes` | Recorded real-model outcomes for a development image |
+| `GET /experiments/{id}/accuracy` | Observed accuracy and coverage by severity |
+| `GET /experiments/{id}/usage` | Reasoning tokens, completion tokens, and latency summaries |
+| `GET /analysis/token-budgets` | Comparison of the controlled 512- and 2,048-token pilots |
+| `GET /analysis/token-budgets/paired` | Matched-source effect sizes, bootstrap intervals, and exact McNemar tests |
+| `GET /analysis/training-readiness` | Uncached controlled outcome coverage, class balance, and research holdout status |
+| `GET /analysis/features/{feature}` | Development-image feature histogram |
+
+List endpoints accept `limit` (1–100) and `offset`. After an evaluation advances, rerun `python -m modelstress.backend import`. The importer reads committed rows from the matching local checkpoint when present and uses the saved CSV otherwise. It atomically refreshes the index without duplicating records or writing to source artifacts. The index is ignored by Git under `data/backend/`.
+
+The API uses indexed image IDs and validates resolved image paths against the development directories. It excludes research-test images, features, and outcomes from API responses, and redacts credential-like text and private paths in answers. Raw provider errors and source filesystem paths are omitted. Pending, rate-limited, and API-error cases remain visible but are excluded from accuracy. Missing measurements are returned as `null`. Run the API on loopback for local use.
+
+```sh
+python -m pytest tests/test_backend.py
+python -m pytest
+```
+
+The API tests use an in-process FastAPI client and temporary SQLite database.
+
+## Phase 9 · Local research dashboard
+
+The React and TypeScript dashboard uses Vite, Tailwind CSS, and Plotly. Its five pages cover the study overview, image comparisons, experiment records, research analytics, and ML readiness. It reads the existing FastAPI index. The dashboard has no inference controls.
+
+With Python 3.11+ and Node.js 22.12+ (or a supported 24+ release) installed, start FastAPI in one terminal from the repository root:
+
+```sh
+source .venv/bin/activate
+python -m pip install -e ".[dev,analysis,backend]"
+python -m modelstress.backend import
+python -m uvicorn modelstress.backend:app --host 127.0.0.1 --port 8000
+```
+
+On a fresh clone, run `python -m modelstress.dataset`, `python -m modelstress.transform`, and `python -m modelstress.features extract` after installing dependencies and before importing. This populates the dataset, measurements, and feature distributions. The import reads saved results and checkpoints locally.
+
+In a second terminal, from the repository root:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies same-origin `/api` requests to the local FastAPI instance. Both servers bind to loopback. The browser needs no API key. The API returns development images only and redacts credential-like answer text. When evaluation files advance, reimport and reload the dashboard.
+
+Run `npm --prefix frontend test` for UI tests and `npm --prefix frontend run build` for the TypeScript and production build checks. To inspect the production build locally with FastAPI still running, run `npm --prefix frontend run preview` and open `http://127.0.0.1:4173`.

@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.stats import binomtest
@@ -93,6 +92,8 @@ def paired_accuracy(before, after):
 
 def plot_reports(pilots, expanded, directory: Path):
     """Render pilot charts and a severity curve once expanded responses exist."""
+    import matplotlib.pyplot as plt
+
     directory.mkdir(parents=True, exist_ok=True)
     data = pilots.assign(condition=pilots["severity"].map({0: "Original", 4: "Blur level 4"}))
     conditions = summarize(data, ["budget", "condition"])

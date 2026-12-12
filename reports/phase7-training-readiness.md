@@ -1,6 +1,6 @@
 # Phase 7 training readiness
 
-**Decision. Defer training.** The controlled Nemotron runs provide 40 labeled observations, but they cover only 10 source images and 20 distinct image variants. The two token budgets reuse the same images. There are no labels from the research test split.
+**Decision. Defer training.** The controlled Nemotron runs provide 92 labeled observations from 25 source images and 66 distinct image variants. The pilot budgets reuse the same images. There are no labels from the research test split.
 
 ## Split lineage and proposed alternative
 
@@ -23,9 +23,9 @@ Predict whether a particular **pinned model and output cap** produces a correct 
 
 `predictor_matrix` admits only the 32 measurements computed from the image before inference. Source ID, image ID, and split are for joins and grouping. Transformation and severity are available before inference in this synthetic benchmark, but excluded from the realistic pixel-only scenario. Model and output cap define the configuration. A future pooled experiment could use them as explicit, known request inputs. Exclude the model answer, expected answer, correctness, status, token use, finish reason, latency, and cost from predictors. Fit any scaling, imputation, feature selection, and thresholds on training groups only.
 
-## Observed coverage
+## Pilot baseline coverage
 
-The audit includes the two completed, uncached pinned Nemotron pilots and checks the paused expanded run under the same model configuration. The expanded run contributes no observations. The mixed-model router pilot, model-screening probes, and mock runs are outside the controlled training cohort. The pinned Gemma and Muse checkpoints also contain no observed answers. The 512-token pilot's cap comes from its saved experiment configuration because the legacy CSV did not record it per row.
+The baseline tables cover the two completed, uncached pinned Nemotron pilots. Current expanded and combined coverage appears below. The mixed-model router pilot, model-screening probes, and mock runs are outside the controlled training cohort. The pinned Gemma and Muse checkpoints also contain no observed answers. The 512-token pilot's cap comes from its saved experiment configuration because the legacy CSV did not record it per row.
 
 | Budget | Labeled rows | Unique sources | Correct | Incorrect | Abstention | Empty response |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -56,6 +56,59 @@ The audit includes the two completed, uncached pinned Nemotron pilots and checks
 | Proposed v1 validation | 4 | 1 | 3 |
 | Proposed v1 internal test | 8 | 2 | 5 |
 | Proposed v1 locked research test | 0 | 0 | 0 |
+
+## Updated coverage after resumption
+
+The expanded run contributed **52 valid labels** from **20 sources**. Across the pilots and expanded run, **74 of 92** outcomes were correct. This total counts outcome rows across runs. Repeated sources and variants are dependent and remain grouped. Operational failures and pending cases have no label.
+
+### Outcome by budget
+
+| max_output_tokens | status | labeled_rows | sources | correct |
+| --- | --- | --- | --- | --- |
+| 512 | abstention | 2 | 2 | 0 |
+| 512 | correct | 13 | 10 | 13 |
+| 512 | empty_response | 5 | 5 | 0 |
+| 2048 | abstention | 6 | 3 | 0 |
+| 2048 | correct | 61 | 25 | 61 |
+| 2048 | empty_response | 3 | 3 | 0 |
+| 2048 | incorrect | 2 | 2 | 0 |
+
+### Task coverage
+
+| category | labeled_rows | sources | correct |
+| --- | --- | --- | --- |
+| chart_interpretation | 16 | 4 | 9 |
+| object_counting | 20 | 4 | 19 |
+| pattern_recognition | 14 | 5 | 12 |
+| spatial_reasoning | 19 | 6 | 19 |
+| text_recognition | 23 | 6 | 15 |
+
+### Transformation coverage
+
+| transformation | severity | labeled_rows | sources | correct |
+| --- | --- | --- | --- | --- |
+| blur | 1 | 8 | 8 | 8 |
+| blur | 2 | 12 | 12 | 12 |
+| blur | 3 | 11 | 11 | 10 |
+| blur | 4 | 29 | 16 | 13 |
+| clean | 0 | 32 | 19 | 31 |
+
+### Existing split coverage
+
+| ml_split | labeled_rows | sources | correct |
+| --- | --- | --- | --- |
+| train | 77 | 22 | 64 |
+| validation | 15 | 3 | 10 |
+
+### Proposed split coverage
+
+| proposed_split | labeled_rows | sources | correct |
+| --- | --- | --- | --- |
+| internal_test | 20 | 4 | 13 |
+| train | 64 | 19 | 54 |
+| validation | 8 | 2 | 7 |
+
+The held-out research test split still has zero labeled sources. These interim development observations remain insufficient for a blind predictor evaluation.
 
 ## Repeated evaluations and collection plan
 
