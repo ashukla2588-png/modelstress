@@ -1,5 +1,6 @@
-# Pin rendering and measurement libraries to the tested research environment.
+# Build-only renderer. Keep this version for reproducible snapshots until a patched release is available.
 Pillow==13.0.0
+# Measurement and analysis libraries.
 opencv-python-headless==5.1.0.95
 numpy==2.5.5
 pandas==3.1.2

@@ -111,6 +111,8 @@ python -m pip install -e ".[dev,analysis]"
 
 On Windows PowerShell, create the environment with `py -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1`.
 
+The `dev` extra includes the image generator. To install just the generator dependencies alongside the core package, use `python -m pip install -e ".[generation]"`.
+
 ### Rebuild the published analysis offline
 
 The repository includes the plans and result CSVs. The notebook regenerates the figures locally and makes no model requests.
@@ -240,7 +242,7 @@ The API tests use an in-process FastAPI client and temporary SQLite database.
 
 The React and TypeScript dashboard uses Vite, Tailwind CSS, and Plotly. Its five pages cover the study overview, image comparisons, experiment records, research analytics, and ML readiness. It reads the existing FastAPI index. The dashboard has no inference controls.
 
-With Python 3.11+ and Node.js 22.12+ (or a supported 24+ release) installed, start FastAPI in one terminal from the repository root:
+With Python 3.11+ and Node.js 22.22.2+, 24.15.0+ or 26+ installed, start FastAPI in one terminal from the repository root. The frontend tests use jsdom 31.3.0 with the patched parse5 8.1.1. [parse5 advisory](https://github.com/advisories/GHSA-wp8c-jm64-5g84)
 
 ```sh
 source .venv/bin/activate
@@ -291,6 +293,14 @@ The backend build creates only the 50 development originals and their 1,000 degr
 python3 deploy/smoke.py
 docker compose --env-file /dev/null down
 ```
+
+### Pillow security status
+
+The public image serves precomputed images and measurements. The build stage installs Pillow separately for synthetic image generation. A runtime check fails the build if the serving interpreter can import Pillow.
+
+The full development audit still flags **CVE-2026-137940**. Pillow versions before 13.1.0 can crash when ImageMath divides or takes the remainder of the minimum signed 32-bit pixel value by −1. The generator draws RGB images in memory and saves PNGs. It has no ImageMath operations or untrusted TIFF input. Keep the research pipeline limited to trusted inputs. [Pillow advisory](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+
+As of December 24, 2026, PyPI offers Pillow 13.0.0. The upstream fix is in development. The snapshot build retains the tested renderer to reproduce the published images. Once 13.1.0 is released, verify the generated images against the existing benchmark before updating the renderer pin. Rerun the full audit and tests. [PyPI releases](https://pypi.org/project/pillow/#history) · [Upstream fix](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08)
 
 ### Refresh results and measure the containers
 

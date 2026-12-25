@@ -9,7 +9,8 @@ COPY pyproject.toml README.md ./
 COPY src/ src/
 COPY deploy/requirements-serving.txt /tmp/requirements-serving.txt
 RUN python -m pip install --no-cache-dir --target /opt/packages \
-        -c /tmp/requirements-serving.txt '.[backend]'
+        -c /tmp/requirements-serving.txt '.[backend]' \
+    && python -m pip install --no-cache-dir -c /tmp/requirements-serving.txt Pillow
 ENV PYTHONPATH=/opt/packages
 COPY data/evaluation/ data/evaluation/
 RUN --network=none python -m modelstress.staging --root /app \
@@ -31,7 +32,7 @@ USER 10001:10001
 RUN --network=none python3.13 -c "import importlib.util, sys, sqlite3, cv2, scipy.stats, uvicorn, modelstress.backend; \
     print(sys.version, sqlite3.sqlite_version); \
     assert sys.version_info[:2] == (3, 13) and sqlite3.sqlite_version_info >= (3, 54, 0); \
-    assert all(importlib.util.find_spec(name) is None for name in ('pip', 'setuptools', 'wheel', 'build'))"
+    assert all(importlib.util.find_spec(name) is None for name in ('PIL', 'pip', 'setuptools', 'wheel', 'build'))"
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=3 \
   CMD ["python3.13", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]

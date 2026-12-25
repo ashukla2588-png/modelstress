@@ -11,13 +11,13 @@ requires-python = ">=3.11"
 dependencies = [
     "certifi",
     "opencv-python-headless",
-    "Pillow>=10.1",
     "numpy",
     "pandas",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx2"]
+generation = ["Pillow>=10.1"]
+dev = ["pytest", "httpx2", "modelstress[generation]"]
 backend = ["fastapi>=0.115", "sqlalchemy>=2", "pydantic>=2", "uvicorn", "scipy"]
 analysis = ["scipy", "matplotlib", "jupyter", "nbclient"]
 
