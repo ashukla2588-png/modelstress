@@ -86,15 +86,19 @@ jobs:
         id: build
         run: |
           docker compose config --quiet
-          docker compose build
+          docker compose build --pull --no-cache
           docker image inspect modelstress-backend:staging modelstress-frontend:staging \
             --format '{{join .RepoTags ", "}} {{.Size}} bytes user={{.Config.User}}'
       - name: Smoke test and sample resources
         run: |
           docker compose up --no-build --wait --wait-timeout 90
           docker compose exec -T backend sh -ec 'test "$(id -u)" -ne 0; test ! -e /app/data/generated/test; test ! -e /app/data/transformed/test; test ! -e /app/data/evaluation; test ! -e /app/.env'
-          docker compose exec -T backend python -c 'import sqlite3; db = sqlite3.connect("file:/app/data/backend/index.sqlite?mode=ro", uri=True); assert db.execute("SELECT count(*) FROM locked_images").fetchone() == (0,); assert db.execute("SELECT sources, images FROM holdout_totals").fetchone() == (150, 3150)'
+          docker compose exec -T backend python3.13 -c 'import sqlite3; db = sqlite3.connect("file:/app/data/backend/index.sqlite?mode=ro", uri=True); assert db.execute("SELECT count(*) FROM locked_images").fetchone() == (0,); assert db.execute("SELECT sources, images FROM holdout_totals").fetchone() == (150, 3150)'
           docker compose exec -T frontend sh -ec 'test "$(id -u)" -ne 0'
+          docker compose exec -T frontend apk info -v busybox
+          for service in backend frontend; do
+            test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q "$service")")" = true
+          done
           docker compose exec -T backend du -sk /app/data/generated /app/data/transformed /app/data/backend
           docker compose exec -T frontend du -sk /usr/share/nginx/html
           docker stats --no-stream
