@@ -237,3 +237,45 @@ def test_public_index_concurrent_readers(snapshot):
             assert list(pool.map(lambda _: read(), range(8))) == [3] * 8
     finally:
         engine.dispose()
+
+
+def test_frozen_analytics_match_live_endpoints(snapshot, monkeypatch):
+    from modelstress import backend
+    from modelstress.staging import export_analytics
+
+    _, root = snapshot
+    path = root / "public.sqlite"
+    engine = database(path)
+    try:
+        import_snapshot(engine, root, public=True)
+        endpoints = [
+            "/analysis/token-budgets", "/analysis/token-budgets/paired",
+            "/analysis/training-readiness",
+            "/experiments/openrouter-nemotron-nano-omni/accuracy?category=object_counting",
+            "/experiments/openrouter-nemotron-nano-omni/accuracy?transformation=noise",
+        ]
+        with TestClient(create_app(root, path, public=True)) as client:
+            expected = [client.get(url).json() for url in endpoints]
+        export_analytics(engine, path.with_suffix(".analytics.json"))
+    finally:
+        engine.dispose()
+
+    def unavailable(*args):
+        pytest.fail("The serving API attempted to run research calculations.")
+
+    for name in ("accuracy_summary", "paired_budgets_summary", "readiness_summary"):
+        monkeypatch.setattr(backend, name, unavailable)
+    with TestClient(create_app(root, path, public=True)) as client:
+        assert [client.get(url).json() for url in endpoints] == expected
+        assert client.get("/experiments/unknown/accuracy").status_code == 404
+
+
+def test_serving_histogram_matches_numpy():
+    import numpy as np
+
+    from modelstress.measurements import histogram
+
+    for values in ([4.0] * 5, list(range(17)), [-0.7, 0, 0.2, 0.5, 1]):
+        counts, edges = np.histogram(values, bins=16)
+        assert histogram(values) == {"count": len(values), "counts": counts.tolist(),
+                                     "edges": edges.tolist()}

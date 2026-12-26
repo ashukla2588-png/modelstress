@@ -54,6 +54,11 @@ def check(base):
     assert status == 200 and json.loads(body)["progress"]["planned"] == 100
     status, _, body = request(base, "/api/analysis/training-readiness")
     assert status == 200 and json.loads(body)["research_test_locked"] is True
+    for path in ("analysis/token-budgets", "analysis/token-budgets/paired",
+                 "experiments/blur-phase6-results/accuracy?category=object_counting",
+                 "analysis/features/laplacian_variance?transformation=blur&severity=4"):
+        status, _, body = request(base, "/api/" + path)
+        assert status == 200 and json.loads(body)
     print("Staging checks passed.", flush=True)
 
 

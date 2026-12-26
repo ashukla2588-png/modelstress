@@ -12,6 +12,8 @@
 !frontend/src/*.tsx
 !frontend/src/*.css
 !deploy/nginx.conf
+!deploy/render.py
+!deploy/requirements-render.txt
 !deploy/requirements-serving.txt
 !data/evaluation/pilot.json
 !data/evaluation/experiments.json

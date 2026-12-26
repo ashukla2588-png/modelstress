@@ -126,3 +126,63 @@ jobs:
       - name: Remove local staging containers
         if: always()
         run: docker compose down
+
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+      - name: Build single-service image
+        id: build
+        run: |
+          docker build --pull -f deploy/render.Dockerfile -t modelstress-render:ci .
+          docker image inspect modelstress-render:ci --format '{{.Size}} bytes user={{.Config.User}}'
+      - name: Audit production packages
+        run: |
+          python -m pip install pip-audit
+          docker create --name render-audit modelstress-render:ci
+          docker cp render-audit:/opt/serve "$RUNNER_TEMP/serve"
+          pip-audit --path "$RUNNER_TEMP/serve"
+          npm --prefix frontend audit --omit=dev --audit-level=moderate
+      - name: Verify free-tier limits, security and graceful shutdown
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run -d --name render-smoke --memory 512000000 --memory-swap 512000000 --cpus 0.1 \
+            --read-only --tmpfs /tmp:size=32m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            -e PORT=18082 -p 127.0.0.1:18082:18082 modelstress-render:ci
+          for i in {1..60}; do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' render-smoke)" = healthy ]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' render-smoke)" = healthy
+          docker exec render-smoke sh -ec 'test "$(id -u)" -ne 0; test ! -e data/generated/test; test ! -e data/transformed/test; test ! -e data/evaluation; test ! -e .env'
+          docker exec render-smoke python3.13 -c 'import sqlite3; db = sqlite3.connect("file:data/backend/index.sqlite?mode=ro", uri=True); assert db.execute("SELECT count(*) FROM locked_images").fetchone() == (0,); assert db.execute("SELECT sources, images FROM holdout_totals").fetchone() == (150, 3150)'
+          python3 deploy/smoke.py --url http://127.0.0.1:18082 --load-seconds 12
+          docker stats --no-stream render-smoke
+          docker exec render-smoke cat /sys/fs/cgroup/memory.peak
+          docker stop --time 30 render-smoke
+          test "$(docker inspect -f '{{.State.ExitCode}}' render-smoke)" = 0
+      - name: Scan Render image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: modelstress-render:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Remove test containers
+        if: always()
+        run: |
+          for name in render-audit render-smoke; do
+            if docker container inspect "$name" >/dev/null 2>&1; then
+              docker rm -f "$name"
+            fi
+          done

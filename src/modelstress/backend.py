@@ -21,7 +21,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import QueuePool
 
-from modelstress.features import FEATURE_COLUMNS, OBSERVED
+from modelstress.measurements import FEATURE_COLUMNS, OBSERVED, histogram
 
 Category = Literal["object_counting", "spatial_reasoning", "chart_interpretation",
                    "text_recognition", "pattern_recognition"]
@@ -430,9 +430,80 @@ def outcome_summary(rows):
             "accuracy": counts["correct"] / completed if completed else None}
 
 
+def accuracy_summary(db, experiment_id, category, transformation):
+    query = (select(Result, Image.severity).join(Image, Result.image_id == Image.id)
+             .where(Result.experiment_id == experiment_id,
+                    Image.transformation.in_(("clean", transformation))))
+    if category is not None:
+        query = query.where(Image.category == category)
+    groups = {level: [] for level in range(5)}
+    for row, level in db.execute(query):
+        groups[level].append(row)
+    from modelstress.analysis import bootstrap_mean
+
+    summaries = []
+    for level, rows in groups.items():
+        low, high = bootstrap_mean([row.status == "correct" for row in rows if row.status in OBSERVED])
+        summaries.append({"severity": level, **outcome_summary(rows),
+                          "accuracy_lo": low if math.isfinite(low) else None,
+                          "accuracy_hi": high if math.isfinite(high) else None})
+    return summaries
+
+
+def paired_budgets_summary(db):
+    import pandas as pd
+
+    from modelstress.analysis import paired_accuracy
+
+    query = (select(Result.experiment_id, Image.original_id, Image.severity, Result.status)
+             .join(Image, Result.image_id == Image.id)
+             .where(Result.experiment_id.in_(CONTROLLED[:2]), Result.status.in_(OBSERVED)))
+    frame = pd.DataFrame(db.execute(query).all(),
+                         columns=["experiment_id", "original_id", "severity", "status"])
+    frame["correct"] = frame["status"].eq("correct").astype(float)
+    comparisons = []
+    for level in sorted(frame["severity"].unique()):
+        condition = frame[frame["severity"].eq(level)]
+        before, after = [condition[condition["experiment_id"].eq(name)] for name in CONTROLLED[:2]]
+        comparison = paired_accuracy(before, after)
+        comparisons.append({"severity": int(level), **{
+            key: None if pd.isna(value) else value for key, value in comparison.items()
+        }})
+    return comparisons
+
+
+def readiness_summary(db):
+    query = (select(Result, Image).join(Image, Result.image_id == Image.id)
+             .where(Result.experiment_id.in_(CONTROLLED), Result.status.in_(OBSERVED),
+                    Result.cached.is_(False)))
+    rows = list(db.execute(query))
+    import pandas as pd
+
+    from modelstress.features import assign_splits
+
+    sources = list(db.execute(select(Image.original_id, Image.category).distinct()))
+    development = pd.DataFrame(sources, columns=["original_id", "category"]).assign(split="dev")
+    partitions = Counter(assign_splits(development).values())
+    totals = db.get(HoldoutTotals, 1)
+    partitions["research_test_locked"] = (
+        totals.sources if totals else db.scalar(select(func.count(func.distinct(LockedImage.original_id))))
+    )
+    # Locked research outcomes are outside this index.
+    return {"labeled_observations": len(rows),
+            "unique_sources": len({image.original_id for _, image in rows}),
+            "class_balance": dict(Counter("correct" if result.status == "correct" else "not_correct"
+                                          for result, _ in rows)),
+            "by_category": dict(Counter(image.category for _, image in rows)),
+            "by_transformation": dict(Counter(image.transformation for _, image in rows)),
+            "research_test_locked": True, "predictor_trained": False,
+            "source_partitions": dict(partitions)}
+
+
 def create_app(root=ROOT, db_path=None, *, public=False):
     root = root.resolve()
     path = db_path or root / "data/backend/index.sqlite"
+    summaries = path.with_suffix(".analytics.json")
+    snapshot = json.loads(summaries.read_text()) if public and summaries.is_file() else None
 
     @asynccontextmanager
     async def lifespan(app):
@@ -584,23 +655,9 @@ def create_app(root=ROOT, db_path=None, *, public=False):
     def accuracy(experiment_id: str, category: Category | None = None,
                  transformation: Transformation = "blur", db: Session = Depends(session)):
         require(db, Experiment, experiment_id)
-        query = (select(Result, Image.severity).join(Image, Result.image_id == Image.id)
-                 .where(Result.experiment_id == experiment_id,
-                        Image.transformation.in_(("clean", transformation))))
-        if category is not None:
-            query = query.where(Image.category == category)
-        groups = {level: [] for level in range(5)}
-        for row, level in db.execute(query):
-            groups[level].append(row)
-        from modelstress.analysis import bootstrap_mean
-
-        summaries = []
-        for level, rows in groups.items():
-            low, high = bootstrap_mean([row.status == "correct" for row in rows if row.status in OBSERVED])
-            summaries.append({"severity": level, **outcome_summary(rows),
-                              "accuracy_lo": low if math.isfinite(low) else None,
-                              "accuracy_hi": high if math.isfinite(high) else None})
-        return summaries
+        if snapshot is not None:
+            return snapshot["accuracy"][experiment_id][category or "all"][transformation]
+        return accuracy_summary(db, experiment_id, category, transformation)
 
     @app.get("/experiments/{experiment_id}/usage", response_model=dict[str, MetricInfo])
     def usage(experiment_id: str, severity: Severity | None = None, db: Session = Depends(session)):
@@ -632,59 +689,20 @@ def create_app(root=ROOT, db_path=None, *, public=False):
 
     @app.get("/analysis/token-budgets/paired", response_model=list[PairedAccuracyInfo])
     def paired_budgets(db: Session = Depends(session)):
-        import pandas as pd
-
-        from modelstress.analysis import paired_accuracy
-
-        query = (select(Result.experiment_id, Image.original_id, Image.severity, Result.status)
-                 .join(Image, Result.image_id == Image.id)
-                 .where(Result.experiment_id.in_(CONTROLLED[:2]), Result.status.in_(OBSERVED)))
-        frame = pd.DataFrame(db.execute(query).all(),
-                             columns=["experiment_id", "original_id", "severity", "status"])
-        frame["correct"] = frame["status"].eq("correct").astype(float)
-        comparisons = []
-        for level in sorted(frame["severity"].unique()):
-            condition = frame[frame["severity"].eq(level)]
-            before, after = [condition[condition["experiment_id"].eq(name)] for name in CONTROLLED[:2]]
-            comparison = paired_accuracy(before, after)
-            comparisons.append({"severity": int(level), **{
-                key: None if pd.isna(value) else value for key, value in comparison.items()
-            }})
-        return comparisons
+        if snapshot is not None:
+            return snapshot["paired_budgets"]
+        return paired_budgets_summary(db)
 
     @app.get("/analysis/training-readiness", response_model=ReadinessInfo)
     def readiness(db: Session = Depends(session)):
-        query = (select(Result, Image).join(Image, Result.image_id == Image.id)
-                 .where(Result.experiment_id.in_(CONTROLLED), Result.status.in_(OBSERVED),
-                        Result.cached.is_(False)))
-        rows = list(db.execute(query))
-        import pandas as pd
-
-        from modelstress.features import assign_splits
-
-        sources = list(db.execute(select(Image.original_id, Image.category).distinct()))
-        development = pd.DataFrame(sources, columns=["original_id", "category"]).assign(split="dev")
-        partitions = Counter(assign_splits(development).values())
-        totals = db.get(HoldoutTotals, 1)
-        partitions["research_test_locked"] = (
-            totals.sources if totals else db.scalar(select(func.count(func.distinct(LockedImage.original_id))))
-        )
-        # Locked research outcomes are outside this index.
-        return {"labeled_observations": len(rows),
-                "unique_sources": len({image.original_id for _, image in rows}),
-                "class_balance": dict(Counter("correct" if result.status == "correct" else "not_correct"
-                                              for result, _ in rows)),
-                "by_category": dict(Counter(image.category for _, image in rows)),
-                "by_transformation": dict(Counter(image.transformation for _, image in rows)),
-                "research_test_locked": True, "predictor_trained": False,
-                "source_partitions": dict(partitions)}
+        if snapshot is not None:
+            return snapshot["readiness"]
+        return readiness_summary(db)
 
     @app.get("/analysis/features/{feature}")
     def feature_distribution(feature: str, category: Category | None = None,
                              transformation: Transformation | None = None,
                              severity: Severity | None = None, db: Session = Depends(session)):
-        import numpy as np
-
         if feature not in FEATURE_COLUMNS:
             raise HTTPException(404, "Unknown image feature.")
         query = select(Image.measurements)
@@ -694,10 +712,7 @@ def create_app(root=ROOT, db_path=None, *, public=False):
                 query = query.where(column == value)
         values = [item[feature] for item in db.scalars(query)
                   if item is not None and item.get(feature) is not None]
-        if not values:
-            return {"count": 0, "edges": [], "counts": []}
-        counts, edges = np.histogram(values, bins=16)
-        return {"count": len(values), "edges": edges.tolist(), "counts": counts.tolist()}
+        return histogram(values)
 
     return app
 

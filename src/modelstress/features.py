@@ -9,13 +9,10 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from modelstress.measurements import COLOR as COLOR
+from modelstress.measurements import FEATURE_COLUMNS, OBSERVED, SCALARS
+
 IDENTITY = ("split", "category", "original_id", "transformation", "severity")
-SCALARS = ("laplacian_variance", "mean_brightness", "contrast_std", "noise_mad",
-           "edge_density", "entropy_bits", "width", "height")
-COLOR = tuple(f"{channel}_bin_{index}" for channel in ("red", "green", "blue")
-              for index in range(8))
-FEATURE_COLUMNS = SCALARS + COLOR
-OBSERVED = {"correct", "incorrect", "abstention", "empty_response"}
 
 
 def image_features(image):

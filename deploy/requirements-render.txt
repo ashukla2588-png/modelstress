@@ -1,0 +1,5 @@
+# Only the API and ASGI server. The snapshot builder has its own dependencies.
+fastapi>=0.115
+sqlalchemy>=2
+pydantic>=2
+uvicorn
