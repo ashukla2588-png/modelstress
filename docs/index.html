@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ModelStress measures how image degradation and token limits affect vision-language model accuracy. Explore the benchmark, pilot findings and dashboard.">
+  <title>ModelStress | Visual robustness research</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="#top"><span class="mark" aria-hidden="true">M</span>ModelStress</a>
+      <div class="nav-links"><a href="#findings">Findings</a><a href="#dashboard">Dashboard</a><a href="#method">Methods</a></div>
+      <a class="repo" href="https://github.com/ashukla2588-png/modelstress">GitHub ↗</a>
+    </nav>
+  </header>
+  <main id="top">
+    <section class="hero wrap">
+      <div>
+        <p class="eyebrow">Vision-language model evaluation</p>
+        <h1>What happens when the image gets harder to read?</h1>
+        <p class="intro">ModelStress asks the same question about an original image and its degraded copies. It tracks when a model answers correctly, abstains or runs out of tokens.</p>
+        <div class="actions"><a class="button" href="#findings">Explore the results ↓</a><a href="demo.html">Interactive demo ↗</a></div>
+      </div>
+      <figure class="example">
+        <figcaption>What code is printed in the image?</figcaption>
+        <div class="pair">
+          <div><img src="images/original.png" alt="Original image showing the code AFR5NV9" width="640" height="400"><strong>Original</strong><span>Correct answer</span></div>
+          <div><img src="images/blur.png" alt="The same code with level 4 blur" width="640" height="400"><strong>Strongest blur</strong><span>Empty response</span></div>
+        </div>
+        <p>One matched example from the 2,048-token Nemotron pilot.</p>
+      </figure>
+    </section>
+    <section id="findings" class="band">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Two completed pilots</p>
+          <h2>More tokens recovered three answers under strong blur.</h2>
+          <p>Both runs used the same ten development images, questions and pinned Nemotron Nano Omni model. On blurred images, the mean response time rose from 3.55 to 6.00 seconds.</p>
+          <p>Three previously empty responses became correct. The paired difference was 30 percentage points, with a 95% source bootstrap interval of 0 to 60 points. The exact McNemar test gave <strong>p = 0.25</strong>. The small sample leaves the effect uncertain.</p>
+        </div>
+        <div class="results">
+          <h3>Correct answers out of ten</h3>
+          <div class="legend"><span>Original</span><span>Level 4 blur</span></div>
+          <div class="bars"><strong>512 tokens</strong>
+            <div class="bar"><span style="width:100%">10/10</span></div>
+            <div class="bar blur"><span style="width:30%">3/10</span></div>
+          </div>
+          <div class="bars"><strong>2,048 tokens</strong>
+            <div class="bar"><span style="width:100%">10/10</span></div>
+            <div class="bar blur"><span style="width:60%">6/10</span></div>
+          </div>
+          <a href="https://github.com/ashukla2588-png/modelstress/blob/main/notebooks/phase6_blur_analysis.ipynb">Inspect the analysis notebook ↗</a>
+        </div>
+      </div>
+      <div class="wrap interim"><strong>Frozen research snapshot</strong><p>100 planned evaluations, 52 completed, 45 correct responses and 86.5% observed accuracy. The snapshot records 0 API errors, 1 rate-limited evaluation and 47 pending evaluations. Accuracy uses completed responses only. The expanded study is interim and uses synthetic development images, with one response per condition. The published figures and screenshots reflect the saved results at <a href="https://github.com/ashukla2588-png/modelstress/blob/5b6b4474551194266c815cc6c51a01e00ccc11ca/data/evaluation/blur-phase6-results.csv">commit 5b6b447</a>.</p></div>
+    </section>
+    <section class="wrap" id="dashboard">
+      <p class="eyebrow">Research dashboard</p>
+      <h2>Follow the evidence from pixels to outcomes.</h2>
+      <p>These five views show the same frozen research snapshot. Open any screenshot to see the full-size view.</p>
+      <div class="gallery">
+        <a href="images/overview.jpg"><img loading="lazy" src="images/overview.jpg" alt="Overview showing the rate-limited study, 52 of 100 evaluations completed and 86.5% observed accuracy" width="2160" height="1440"><strong>Overview ↗</strong><span>Study coverage and observed accuracy</span></a>
+        <a href="images/laboratory.jpg"><img loading="lazy" src="images/laboratory.jpg" alt="Image Laboratory comparing a clean chart and its blurred copy" width="2160" height="1440"><strong>Image Laboratory ↗</strong><span>Matched images and 32 pixel measurements</span></a>
+        <a href="images/experiments.jpg"><img loading="lazy" src="images/experiments.jpg" alt="Experiment Explorer with filters and individual model outcomes" width="2160" height="1440"><strong>Experiment Explorer ↗</strong><span>Answers, latency and response status</span></a>
+        <a href="images/analytics.jpg"><img loading="lazy" src="images/analytics.jpg" alt="Research Analytics showing accuracy and outcome counts by blur level" width="2160" height="1440"><strong>Research Analytics ↗</strong><span>Confidence intervals and token budgets</span></a>
+        <a href="images/insights.jpg"><img loading="lazy" src="images/insights.jpg" alt="Machine Learning Insights with class balance and source partitions" width="2160" height="1440"><strong>Machine Learning Insights ↗</strong><span>92 labels from 25 sources. Training is deferred.</span></a>
+      </div>
+    </section>
+    <section class="band" id="method">
+      <div class="wrap">
+        <p class="eyebrow">Architecture and reproducibility</p>
+        <h2>The public dashboard reads a frozen snapshot.</h2>
+        <ol class="pipeline">
+          <li><h3>Generate</h3><p>Python, Pillow and OpenCV create seeded tasks and five types of degradation at four severity levels.</p></li>
+          <li><h3>Evaluate</h3><p>The local runner checkpoints answers, token usage and latency during model evaluations. Pandas, NumPy and SciPy calculate paired comparisons.</p></li>
+          <li><h3>Serve</h3><p>FastAPI and SQLAlchemy read immutable SQLite data. Only 1,050 development variants are available. The 3,150 held-out variants contribute aggregate counts only.</p></li>
+          <li><h3>Explore</h3><p>Nginx serves a React and TypeScript dashboard built with Vite, Tailwind and Plotly. The same origin handles read-only API requests.</p></li>
+        </ol>
+        <div class="actions"><a class="button" href="https://github.com/ashukla2588-png/modelstress#install-and-reproduce">Reproduce the study ↗</a><a href="https://github.com/ashukla2588-png/modelstress/tree/main/data/evaluation">Plans and results ↗</a></div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>ModelStress · Visual robustness research</span><a href="#top">Back to top ↑</a></footer>
+</body>
+</html>
